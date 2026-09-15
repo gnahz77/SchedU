@@ -1,3 +1,5 @@
+
+
 <p align="center">
   <span style="font-weight:700; font-size:2em; line-height:1; vertical-align:middle;">SchedU</span>
   <img src="assets/images/schedu_icon.svg" alt="SchedU" style="height:2em; display:inline-block; vertical-align:middle; margin-left:8px;" />
@@ -38,7 +40,7 @@ SchedU是一个Flutter编写的多平台课程表，采用Material 3风格设计
 * 周课程表
 * 支持冲突课程
 * 课程管理
-* 日课程小组件
+* 日课程小组件（Android 8.0及以上）
 * 周课程小组件 **（开发中）**
 * JSON格式的课程导入/导出
 * 从教务系统导入课程（AI模式和JavaScript模式）
