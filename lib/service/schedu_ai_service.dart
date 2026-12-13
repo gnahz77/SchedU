@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 
 /// SchedU系统自带的AI课程表解析服务
 class SchedUAIService {
-  static const String _defaultBaseUrl = 'https://schedu.gnahz77.xyz/schedu/api/ai';
+  static const String _defaultBaseUrl = 'https://schedu.gnahz77.com/schedu/api/ai';
   
   final String baseUrl;
   final Dio _dio;
@@ -116,9 +116,12 @@ class SchedUAIService {
         final data = response.data;
         if (data is Map<String, dynamic>) {
           if (data['ok'] == true) {
+            final responseData = data['data'] as Map<String, dynamic>?;
             return SchedUParseResult(
               success: true,
-              content: data['data']?['content'],
+              content: responseData?['content'] as String?,
+              provider: responseData?['provider'] as String?,
+              modelName: responseData?['modelName'] as String?,
             );
           } else {
             return SchedUParseResult(
@@ -232,6 +235,8 @@ class SchedUAIService {
         case 'start':
           return SchedUStreamStartEvent(
             message: jsonData['message'] ?? '开始连接AI服务',
+            provider: jsonData['provider'] as String?,
+            modelName: jsonData['modelName'] as String?,
           );
         case 'progress':
           return SchedUStreamProgressEvent(
@@ -353,11 +358,15 @@ class SchedUModelStatus {
 class SchedUParseResult {
   final bool success;
   final String? content;
+  final String? provider;
+  final String? modelName;
   final String? errorMessage;
 
   const SchedUParseResult({
     required this.success,
     this.content,
+    this.provider,
+    this.modelName,
     this.errorMessage,
   });
 }
@@ -370,8 +379,14 @@ abstract class SchedUStreamEvent {
 /// 开始事件
 class SchedUStreamStartEvent extends SchedUStreamEvent {
   final String message;
+  final String? provider;
+  final String? modelName;
 
-  const SchedUStreamStartEvent({required this.message});
+  const SchedUStreamStartEvent({
+    required this.message,
+    this.provider,
+    this.modelName,
+  });
 }
 
 /// 进度事件

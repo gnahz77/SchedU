@@ -33,6 +33,12 @@ class JwImportWebviewState extends Equatable {
   
   /// AI已返回的内容长度
   final int aiResponseLength;
+
+  /// 系统解析服务实际使用的AI提供商
+  final String? parseProvider;
+
+  /// 系统解析服务实际使用的模型名称
+  final String? parseModelName;
   
   /// 解析出的课程列表（待确认导入）
   final List<Course>? parsedCourses;
@@ -51,6 +57,8 @@ class JwImportWebviewState extends Equatable {
     this.isParsing = false,
     this.parsingStatus,
     this.aiResponseLength = 0,
+    this.parseProvider,
+    this.parseModelName,
     this.parsedCourses,
     this.isImporting = false,
   });
@@ -66,10 +74,13 @@ class JwImportWebviewState extends Equatable {
     bool? isParsing,
     String? parsingStatus,
     int? aiResponseLength,
+    String? parseProvider,
+    String? parseModelName,
     List<Course>? parsedCourses,
     bool? isImporting,
     bool clearParsedCourses = false,
     bool clearParsingStatus = false,
+    bool clearParseServiceInfo = false,
   }) {
     return JwImportWebviewState(
       pageTitle: pageTitle ?? this.pageTitle,
@@ -82,6 +93,8 @@ class JwImportWebviewState extends Equatable {
       isParsing: isParsing ?? this.isParsing,
       parsingStatus: clearParsingStatus ? null : (parsingStatus ?? this.parsingStatus),
       aiResponseLength: aiResponseLength ?? this.aiResponseLength,
+      parseProvider: clearParseServiceInfo ? null : (parseProvider ?? this.parseProvider),
+      parseModelName: clearParseServiceInfo ? null : (parseModelName ?? this.parseModelName),
       parsedCourses: clearParsedCourses ? null : (parsedCourses ?? this.parsedCourses),
       isImporting: isImporting ?? this.isImporting,
     );
@@ -99,6 +112,8 @@ class JwImportWebviewState extends Equatable {
         isParsing,
         parsingStatus,
         aiResponseLength,
+        parseProvider,
+        parseModelName,
         parsedCourses,
         isImporting,
       ];

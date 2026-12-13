@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:schedu/view/route_names.dart';
+
 import '../../bloc/jw_import/jw_import_config_bloc.dart';
 import '../../bloc/jw_import/jw_import_config_event.dart';
 import '../../bloc/jw_import/jw_import_config_side_effect.dart';
 import '../../bloc/jw_import/jw_import_config_state.dart';
-import 'package:schedu/view/route_names.dart';
+import '../../model/js_import_script.dart';
 import 'ai_service_config_widget.dart';
+import 'js_script_config_widget.dart';
 
 /// 教务导入配置页面
 class JwImportConfigPage extends StatefulWidget {
@@ -54,21 +57,45 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
   }
 
   /// 开始导入
-  Future<void> _startImport(BuildContext context, JwImportConfigLoaded state) async {
+  Future<void> _startImport(
+    BuildContext context,
+    JwImportConfigLoaded state,
+  ) async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    if (!state.isSystemFreeService && state.importMode == 'ai' && state.apiKey.isEmpty) {
+    if (!state.isSystemFreeService &&
+        state.importMode == 'ai' &&
+        state.apiKey.isEmpty) {
       _showSnackBar(context, '请先配置API Key', isError: true);
       return;
     }
 
+    if (state.importMode == 'js' && !state.hasActiveJsScript) {
+      _showSnackBar(
+        context,
+        state.jsScriptSourceType == JsScriptSourceType.repository
+            ? '请先选择并等待脚本下载完成'
+            : (state.jsScriptSourceType == JsScriptSourceType.url
+                  ? '请先下载脚本'
+                  : '请先输入脚本内容'),
+        isError: true,
+      );
+      return;
+    }
+
     // 保存配置并在SideEffect中处理导航
-    context.read<JwImportConfigBloc>().add(const SaveConfigEvent(navigateToImport: true));
+    context.read<JwImportConfigBloc>().add(
+      const SaveConfigEvent(navigateToImport: true),
+    );
   }
 
-  void _showSnackBar(BuildContext context, String message, {required bool isError}) {
+  void _showSnackBar(
+    BuildContext context,
+    String message, {
+    required bool isError,
+  }) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -84,12 +111,8 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
       builder: (context, state) {
         if (state is JwImportConfigInitial || state is JwImportConfigLoading) {
           return Scaffold(
-            appBar: AppBar(
-              title: const Text('教务导入配置'),
-            ),
-            body: const Center(
-              child: CircularProgressIndicator(),
-            ),
+            appBar: AppBar(title: const Text('教务导入配置')),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
 
@@ -126,9 +149,8 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
                       children: [
                         Text(
                           '教务系统地址',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 16),
                         TextFormField(
@@ -143,13 +165,16 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
                             if (value == null || value.trim().isEmpty) {
                               return '请输入教务系统地址';
                             }
-                            if (!value.startsWith('http://') && !value.startsWith('https://')) {
+                            if (!value.startsWith('http://') &&
+                                !value.startsWith('https://')) {
                               return '请输入有效的URL地址';
                             }
                             return null;
                           },
                           onChanged: (value) {
-                            context.read<JwImportConfigBloc>().add(UpdateJwUrlEvent(value));
+                            context.read<JwImportConfigBloc>().add(
+                              UpdateJwUrlEvent(value),
+                            );
                           },
                         ),
                       ],
@@ -172,9 +197,8 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
                       children: [
                         Text(
                           '导入模式',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 16),
                         SegmentedButton<String>(
@@ -208,37 +232,9 @@ class _JwImportConfigPageContentState extends State<JwImportConfigPage> {
                 if (loadedState.importMode == 'ai')
                   const AiServiceConfigWidget(),
 
-                // JS导入模式提示
+                // JS脚本配置（仅在JS模式下显示）
                 if (loadedState.importMode == 'js')
-                  Card(
-                    elevation: 2,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.code,
-                            size: 64,
-                            color: Theme.of(context).colorScheme.primary.withOpacity(0.5),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'JS脚本解析模式',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '自定义JavaScript脚本解析课程表数据',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  const JsScriptConfigWidget(),
 
                 const SizedBox(height: 24),
 

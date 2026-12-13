@@ -49,12 +49,11 @@ abstract class JwImportWebviewArguments extends Equatable {
   const JwImportWebviewArguments({
     required this.jwUrl,
     required this.importMode,
-    this.strongPrompt
+    this.strongPrompt,
   });
 
   @override
   List<Object?> get props => [jwUrl, importMode, strongPrompt];
-
 }
 
 /// AI导入模式的arguments
@@ -72,36 +71,43 @@ class AiImportWebviewArguments extends JwImportWebviewArguments {
     required this.aiModel,
     required this.maxTextLength,
     required this.baseUrl,
-    super.strongPrompt
-  }): super(importMode: 'ai');
+    super.strongPrompt,
+  }) : super(importMode: 'ai');
 
   @override
-  List<Object?> get props => super.props + [providerName, apiKey, aiModel, maxTextLength, baseUrl];
+  List<Object?> get props =>
+      super.props + [providerName, apiKey, aiModel, maxTextLength, baseUrl];
 }
 
 /// 系统免费解析服务的arguments
 class SystemServiceWebviewArguments extends JwImportWebviewArguments {
   const SystemServiceWebviewArguments({
     required super.jwUrl,
-    super.strongPrompt
-  }): super(importMode: 'system');
-
-  @override
-  List<Object?> get props => super.props;
+    super.strongPrompt,
+  }) : super(importMode: 'system');
 }
 
 /// JS导入模式的arguments
 class JsImportWebviewArguments extends JwImportWebviewArguments {
+  /// 脚本内容
   final String script;
+
+  /// 脚本名称（用于界面展示）
+  final String scriptName;
+
+  /// 脚本入口函数名
+  final String entryFunction;
 
   const JsImportWebviewArguments({
     required super.jwUrl,
     required this.script,
-    super.strongPrompt
-  }): super(importMode: 'js');
+    this.scriptName = '',
+    this.entryFunction = 'parseSchedule',
+    super.strongPrompt,
+  }) : super(importMode: 'js');
 
   @override
-  List<Object?> get props => super.props + [script];
+  List<Object?> get props => super.props + [script, scriptName, entryFunction];
 }
 
 class NavigateToImportWebView extends JwImportConfigSideEffect {
@@ -112,4 +118,3 @@ class NavigateToImportWebView extends JwImportConfigSideEffect {
   @override
   List<Object?> get props => [arguments];
 }
-

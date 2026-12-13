@@ -23,6 +23,16 @@ class AppSettings extends Equatable {
   final bool startWithSunday;
   // 周课表是否显示非当前周课程
   final bool showNonCurrentWeekCourses;
+  // 是否开启上课提醒
+  final bool classReminderEnabled;
+  // 上课提醒提前分钟数
+  final int classReminderAdvanceMinutes;
+
+  /// 上课提醒可选的提前分钟数
+  static const List<int> classReminderAdvanceOptions = [5, 10, 15, 30];
+
+  /// 默认提前 15 分钟提醒
+  static const int defaultClassReminderAdvanceMinutes = 15;
 
   const AppSettings({
     this.totalWeeks = 20,
@@ -35,6 +45,8 @@ class AppSettings extends Equatable {
     this.startWithSunday = false,
     this.startSemester = -1,
     this.showNonCurrentWeekCourses = false,
+    this.classReminderEnabled = false,
+    this.classReminderAdvanceMinutes = defaultClassReminderAdvanceMinutes,
   });
 
   /// 每日总节数
@@ -73,6 +85,8 @@ class AppSettings extends Equatable {
     bool? startWithSunday,
     bool? adaptiveWidth,
     bool? showNonCurrentWeekCourses,
+    bool? classReminderEnabled,
+    int? classReminderAdvanceMinutes,
   }) {
     return AppSettings(
       totalWeeks: totalWeeks ?? this.totalWeeks,
@@ -84,7 +98,11 @@ class AppSettings extends Equatable {
       sectionTimes: sectionTimes ?? this.sectionTimes,
       startSemester: startSemester ?? this.startSemester,
       startWithSunday: startWithSunday ?? this.startWithSunday,
-      showNonCurrentWeekCourses: showNonCurrentWeekCourses ?? this.showNonCurrentWeekCourses,
+      showNonCurrentWeekCourses:
+          showNonCurrentWeekCourses ?? this.showNonCurrentWeekCourses,
+      classReminderEnabled: classReminderEnabled ?? this.classReminderEnabled,
+      classReminderAdvanceMinutes:
+          classReminderAdvanceMinutes ?? this.classReminderAdvanceMinutes,
     );
   }
 
@@ -100,5 +118,7 @@ class AppSettings extends Equatable {
     startSemester,
     startWithSunday,
     showNonCurrentWeekCourses,
+    classReminderEnabled,
+    classReminderAdvanceMinutes,
   ];
 }

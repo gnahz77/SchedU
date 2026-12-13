@@ -91,10 +91,15 @@ class CourseRepository(private val context: Context) {
     /**
      * 获取开学时间
      */
-    private fun getStartSemesterDate(): Calendar? {
+    fun getStartSemesterDate(): Calendar? {
         return try {
             val prefs = getFlutterPrefs()
-            val millis = prefs.getLong(KEY_START_SEMESTER, System.currentTimeMillis())
+            val raw = prefs.all[KEY_START_SEMESTER]
+            val millis = when (raw) {
+                is Number -> raw.toLong()
+                is String -> raw.toLongOrNull()
+                else -> null
+            } ?: System.currentTimeMillis()
             if (millis <= 0L) {
                 Calendar.getInstance()
             } else {
@@ -108,10 +113,11 @@ class CourseRepository(private val context: Context) {
     /**
      * 获取学期总周数
      */
-    private fun getTotalWeeks(): Int {
+    fun getTotalWeeks(): Int {
         return try {
             val prefs = getFlutterPrefs()
-            prefs.getInt(KEY_TOTAL_WEEKS, DEFAULT_TOTAL_WEEKS)
+            val raw = prefs.all[KEY_TOTAL_WEEKS]
+            (raw as? Number)?.toInt() ?: DEFAULT_TOTAL_WEEKS
         } catch (e: Exception) {
             DEFAULT_TOTAL_WEEKS
         }

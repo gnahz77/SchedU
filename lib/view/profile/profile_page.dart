@@ -10,9 +10,11 @@ import 'package:schedu/bloc/settings/settings_bloc.dart';
 import 'package:schedu/bloc/settings/settings_event.dart';
 import 'package:schedu/bloc/settings/settings_state.dart';
 import 'package:schedu/gen/assets.gen.dart';
+import 'package:schedu/model/app_settings.dart';
 import 'package:schedu/model/section_time.dart';
 import 'package:schedu/service/course_import_service.dart';
 import 'package:schedu/service/app_update_service.dart';
+import 'package:schedu/service/class_reminder_service.dart';
 import 'package:schedu/view/widget/app_update_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -28,25 +30,54 @@ class ProfilePage extends StatefulWidget {
 }
 
 /// 个人设置页面
-class _ProfilePageState extends State<ProfilePage> {
-  static const MethodChannel _widgetChannel = MethodChannel('com.gnahz.schedu/main');
+class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
+  static const MethodChannel _widgetChannel = MethodChannel(
+    'com.gnahz.schedu/main',
+  );
 
   final AppUpdateService _appUpdateService = AppUpdateService();
   StreamSubscription<SettingsSideEffectEvent>? _sideEffectSub;
   String _appVersion = '';
   bool _checkingUpdate = false;
+  bool _enablingClassReminder = false;
+  bool _waitingForExactAlarmPermission = false;
+  ClassReminderPermissionStatus? _reminderPermissionStatus;
 
   @override
   void initState() {
     super.initState();
-    _sideEffectSub = context.read<SettingsBloc>().sideEffect.listen(_handleSideEffect);
+    WidgetsBinding.instance.addObserver(this);
+    _sideEffectSub = context.read<SettingsBloc>().sideEffect.listen(
+      _handleSideEffect,
+    );
     _loadAppVersion();
+    _refreshReminderPermissionStatus();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sideEffectSub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    _refreshReminderPermissionStatus();
+    if (_waitingForExactAlarmPermission) {
+      _waitingForExactAlarmPermission = false;
+      _completeClassReminderEnable();
+    }
+  }
+
+  Future<void> _refreshReminderPermissionStatus() async {
+    if (!Platform.isAndroid) return;
+    final status = await ClassReminderService.getPermissionStatus();
+    if (!mounted) return;
+    setState(() {
+      _reminderPermissionStatus = status;
+    });
   }
 
   Future<void> _loadAppVersion() async {
@@ -60,22 +91,16 @@ class _ProfilePageState extends State<ProfilePage> {
   void _handleSideEffect(SettingsSideEffectEvent event) {
     if (!context.mounted) return;
     if (event is SettingsNormalMessage) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(event.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(event.message)));
     } else if (event is SettingsSuccessMessage) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(event.message),
-          backgroundColor: Colors.green,
-        ),
+        SnackBar(content: Text(event.message), backgroundColor: Colors.green),
       );
     } else if (event is SettingsErrorMessage) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(event.error),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(event.error), backgroundColor: Colors.red),
       );
     }
   }
@@ -91,9 +116,7 @@ class _ProfilePageState extends State<ProfilePage> {
       barrierDismissible: false,
       builder: (dialogContext) {
         loadingNavigator = Navigator.of(dialogContext);
-        return const Center(
-          child: CircularProgressIndicator(),
-        );
+        return const Center(child: CircularProgressIndicator());
       },
     );
 
@@ -107,9 +130,9 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!mounted) return;
 
       if (prompt == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('当前已是最新版本')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('当前已是最新版本')));
         return;
       }
 
@@ -145,9 +168,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('检查更新失败，请稍后重试')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('检查更新失败，请稍后重试')));
     } finally {
       _checkingUpdate = false;
     }
@@ -161,9 +184,8 @@ class _ProfilePageState extends State<ProfilePage> {
           showDialog(
             context: context,
             barrierDismissible: false,
-            builder: (context) => const Center(
-              child: CircularProgressIndicator(),
-            ),
+            builder: (context) =>
+                const Center(child: CircularProgressIndicator()),
           );
         }
 
@@ -212,16 +234,18 @@ class _ProfilePageState extends State<ProfilePage> {
                             children: [
                               Text(
                                 'SchedU',
-                                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w600),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 'v$_appVersion',
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
                               ),
                             ],
                           ),
@@ -259,21 +283,29 @@ class _ProfilePageState extends State<ProfilePage> {
                 },
               ),
               // 开学时间设置
-              _StartSemesterSettingItem(startDate: DateTime.fromMillisecondsSinceEpoch(settingsState.appSettings.startSemester)),
+              _StartSemesterSettingItem(
+                startDate: DateTime.fromMillisecondsSinceEpoch(
+                  settingsState.appSettings.startSemester,
+                ),
+              ),
               // 学期总周数设置
               _buildSettingItem(
                 context,
                 icon: Icons.calendar_view_week_outlined,
                 title: '学期总周数',
                 subtitle: '当前设置: ${settingsState.appSettings.totalWeeks}周',
-                onTap: () => _showTotalWeeksSettingDialog(context, settingsState.appSettings.totalWeeks),
+                onTap: () => _showTotalWeeksSettingDialog(
+                  context,
+                  settingsState.appSettings.totalWeeks,
+                ),
               ),
               // 每日节数设置
               _buildSettingItem(
                 context,
                 icon: Icons.format_list_numbered_outlined,
                 title: '每日节数',
-                subtitle: '当前设置: ${settingsState.appSettings.totalDailySections}节',
+                subtitle:
+                    '当前设置: ${settingsState.appSettings.totalDailySections}节',
                 onTap: () => _showTimePeriodSettingDialog(
                   context,
                   settingsState.appSettings.morningSections,
@@ -301,9 +333,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 subtitle: '在周视图中显示周六、周日',
                 value: settingsState.appSettings.showWeekend,
                 onChanged: (value) {
-                  context.read<SettingsBloc>().add(UpdateWeeklyScheduleDisplay(
-                    showWeekend: value,
-                  ));
+                  context.read<SettingsBloc>().add(
+                    UpdateWeeklyScheduleDisplay(showWeekend: value),
+                  );
                 },
               ),
               // 显示非本周课程开关
@@ -314,9 +346,35 @@ class _ProfilePageState extends State<ProfilePage> {
                 subtitle: '在周视图中以灰色显示非本周的课程',
                 value: settingsState.appSettings.showNonCurrentWeekCourses,
                 onChanged: (value) {
-                  context.read<SettingsBloc>().add(UpdateShowNonCurrentWeekCourses(value));
+                  context.read<SettingsBloc>().add(
+                    UpdateShowNonCurrentWeekCourses(value),
+                  );
                 },
               ),
+              // 上课提醒
+              if (Platform.isAndroid) ...[
+                _buildSwitchSettingItem(
+                  context,
+                  icon: Icons.notifications_active_outlined,
+                  title: '上课提醒',
+                  subtitle: _classReminderSubtitle(settingsState.appSettings),
+                  value: settingsState.appSettings.classReminderEnabled,
+                  onChanged: _enablingClassReminder
+                      ? null
+                      : _handleClassReminderToggle,
+                ),
+                if (settingsState.appSettings.classReminderEnabled)
+                  _buildSettingItem(
+                    context,
+                    icon: Icons.timer_outlined,
+                    title: '提前提醒时间',
+                    subtitle:
+                        '提前 ${settingsState.appSettings.classReminderAdvanceMinutes} 分钟提醒',
+                    onTap: () => _showClassReminderAdvanceDialog(
+                      settingsState.appSettings.classReminderAdvanceMinutes,
+                    ),
+                  ),
+              ],
               const SizedBox(height: 24),
 
               // 数据管理分组
@@ -344,7 +402,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 title: '教务导入',
                 subtitle: '从教务系统导入课程',
                 onTap: () => {
-                  Navigator.pushNamed(context, RouteNames.JW_IMPORT_CONFIG)
+                  Navigator.pushNamed(context, RouteNames.JW_IMPORT_CONFIG),
                 },
               ),
               // 导出课程
@@ -373,8 +431,13 @@ class _ProfilePageState extends State<ProfilePage> {
                 context,
                 icon: Icons.brightness_6_outlined,
                 title: '主题设置',
-                subtitle: _getThemeModeText(settingsState.appSettings.themeMode),
-                onTap: () => _showThemeSettingDialog(context, settingsState.appSettings.themeMode),
+                subtitle: _getThemeModeText(
+                  settingsState.appSettings.themeMode,
+                ),
+                onTap: () => _showThemeSettingDialog(
+                  context,
+                  settingsState.appSettings.themeMode,
+                ),
               ),
               // 添加小组件
               _buildSettingItem(
@@ -400,6 +463,214 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  String _classReminderSubtitle(AppSettings settings) {
+    if (!settings.classReminderEnabled) {
+      return '开启后在上课前通过通知提醒你';
+    }
+    final status = _reminderPermissionStatus;
+    if (status != null && status.supported) {
+      if (!status.exactAlarmGranted) {
+        return '精确闹钟权限未开启，提醒可能无法生效';
+      }
+      if (!status.notificationGranted) {
+        return '通知权限未开启，无法收到上课提醒';
+      }
+    }
+    return '上课前 ${settings.classReminderAdvanceMinutes} 分钟通知提醒';
+  }
+
+  Future<void> _handleClassReminderToggle(bool enabled) async {
+    if (!enabled) {
+      context.read<SettingsBloc>().add(const UpdateClassReminderEnabled(false));
+      await ClassReminderService.cancelSchedule();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('上课提醒已关闭')));
+      return;
+    }
+
+    if (!Platform.isAndroid) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('上课提醒目前仅支持 Android')));
+      return;
+    }
+    if (_enablingClassReminder) return;
+
+    setState(() => _enablingClassReminder = true);
+    final waiting = await _ensureClassReminderPermissions();
+    if (!waiting && mounted) {
+      setState(() => _enablingClassReminder = false);
+    }
+  }
+
+  /// 检查权限并开启提醒
+  ///
+  /// 返回 true 表示正在等待用户从系统设置返回应用。
+  Future<bool> _ensureClassReminderPermissions() async {
+    var status = await ClassReminderService.getPermissionStatus();
+    if (!mounted) return false;
+    setState(() => _reminderPermissionStatus = status);
+
+    if (!status.supported) {
+      _showClassReminderMessage('当前系统不支持精确闹钟提醒');
+      return false;
+    }
+
+    if (!status.exactAlarmGranted) {
+      final goToSettings = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('需要精确闹钟权限'),
+          content: const Text(
+            '为了确保上课提醒能准时弹出，请允许 SchedU 使用精确闹钟。\n\n'
+            '开启后返回应用，提醒会自动启用。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('暂不开启'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('去开启'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || goToSettings != true) return false;
+
+      _waitingForExactAlarmPermission = true;
+      final launched = await ClassReminderService.requestExactAlarmPermission();
+      if (!mounted) return false;
+      if (!launched) {
+        _waitingForExactAlarmPermission = false;
+        _showClassReminderMessage('无法打开系统设置，请手动开启精确闹钟权限');
+        return false;
+      }
+
+      // 极少数情况下权限在弹窗期间已经被授予，此时无需等待页面返回。
+      final latest = await ClassReminderService.getPermissionStatus();
+      if (!mounted) return false;
+      setState(() => _reminderPermissionStatus = latest);
+      if (!latest.exactAlarmGranted) {
+        return true;
+      }
+      _waitingForExactAlarmPermission = false;
+      status = latest;
+    }
+
+    if (!status.notificationGranted) {
+      final granted =
+          await ClassReminderService.requestNotificationPermission();
+      await _refreshReminderPermissionStatus();
+      if (!granted) {
+        if (mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('通知权限未开启'),
+              content: const Text('没有通知权限时无法收到上课提醒。请在系统设置中允许 SchedU 发送通知后重试。'),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        }
+        return false;
+      }
+    }
+
+    if (!mounted) return false;
+    context.read<SettingsBloc>().add(const UpdateClassReminderEnabled(true));
+    _showClassReminderMessage('上课提醒已开启');
+    return false;
+  }
+
+  Future<void> _completeClassReminderEnable() async {
+    if (!mounted) return;
+    final status = await ClassReminderService.getPermissionStatus();
+    if (!mounted) return;
+    setState(() => _reminderPermissionStatus = status);
+
+    if (!status.exactAlarmGranted) {
+      setState(() => _enablingClassReminder = false);
+      _showClassReminderMessage('未开启精确闹钟权限，上课提醒未启用');
+      return;
+    }
+
+    setState(() => _enablingClassReminder = true);
+    final waiting = await _ensureClassReminderPermissions();
+    if (!waiting && mounted) {
+      setState(() => _enablingClassReminder = false);
+    }
+  }
+
+  void _showClassReminderMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showClassReminderAdvanceDialog(int currentMinutes) {
+    var selected = currentMinutes;
+    final settingsBloc = context.read<SettingsBloc>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('提前提醒时间'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioGroup<int>(
+                groupValue: selected,
+                onChanged: (value) {
+                  if (value == null) return;
+                  setDialogState(() => selected = value);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: AppSettings.classReminderAdvanceOptions.map((
+                    minutes,
+                  ) {
+                    return RadioListTile<int>(
+                      title: Text('提前 $minutes 分钟'),
+                      value: minutes,
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                settingsBloc.add(UpdateClassReminderAdvanceMinutes(selected));
+                messenger.showSnackBar(
+                  SnackBar(content: Text('已设置为提前 $selected 分钟提醒')),
+                );
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 构建设置项
   Widget _buildSettingItem(
     BuildContext context, {
@@ -411,19 +682,14 @@ class _ProfilePageState extends State<ProfilePage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: ListTile(
-        leading: Icon(
-          icon,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+        leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
         title: Text(
           title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           subtitle,
@@ -449,24 +715,19 @@ class _ProfilePageState extends State<ProfilePage> {
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: SwitchListTile(
-        secondary: Icon(
-          icon,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+        secondary: Icon(icon, color: Theme.of(context).colorScheme.primary),
         title: Text(
           title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           subtitle,
@@ -482,9 +743,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// 显示学期总周数设置对话框
-  void _showTotalWeeksSettingDialog(BuildContext context, int currentTotalWeeks) {
+  void _showTotalWeeksSettingDialog(
+    BuildContext context,
+    int currentTotalWeeks,
+  ) {
     int totalWeeks = currentTotalWeeks;
-    
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -500,12 +764,15 @@ class _ProfilePageState extends State<ProfilePage> {
                 labelText: '学期总周数',
                 border: OutlineInputBorder(),
               ),
-              items: List.generate(25, (index) => index + 10) // 10-34周的选择
-                  .map((weeks) => DropdownMenuItem(
-                        value: weeks,
-                        child: Text('$weeks周'),
-                      ))
-                  .toList(),
+              items:
+                  List.generate(25, (index) => index + 10) // 10-34周的选择
+                      .map(
+                        (weeks) => DropdownMenuItem(
+                          value: weeks,
+                          child: Text('$weeks周'),
+                        ),
+                      )
+                      .toList(),
               onChanged: (value) {
                 if (value != null) {
                   totalWeeks = value;
@@ -523,9 +790,9 @@ class _ProfilePageState extends State<ProfilePage> {
             onPressed: () {
               context.read<SettingsBloc>().add(UpdateTotalWeeks(totalWeeks));
               Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('学期总周数已设置为$totalWeeks周')),
-              );
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text('学期总周数已设置为$totalWeeks周')));
             },
             child: const Text('确定'),
           ),
@@ -544,7 +811,7 @@ class _ProfilePageState extends State<ProfilePage> {
     int morningSections = currentMorning;
     int afternoonSections = currentAfternoon;
     int eveningSections = currentEvening;
-    
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -561,10 +828,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 border: OutlineInputBorder(),
               ),
               items: List.generate(9, (index) => index)
-                  .map((sections) => DropdownMenuItem(
-                        value: sections,
-                        child: Text('$sections节'),
-                      ))
+                  .map(
+                    (sections) => DropdownMenuItem(
+                      value: sections,
+                      child: Text('$sections节'),
+                    ),
+                  )
                   .toList(),
               onChanged: (value) {
                 if (value != null) {
@@ -580,10 +849,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 border: OutlineInputBorder(),
               ),
               items: List.generate(9, (index) => index)
-                  .map((sections) => DropdownMenuItem(
-                        value: sections,
-                        child: Text('$sections节'),
-                      ))
+                  .map(
+                    (sections) => DropdownMenuItem(
+                      value: sections,
+                      child: Text('$sections节'),
+                    ),
+                  )
                   .toList(),
               onChanged: (value) {
                 if (value != null) {
@@ -599,10 +870,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 border: OutlineInputBorder(),
               ),
               items: List.generate(7, (index) => index)
-                  .map((sections) => DropdownMenuItem(
-                        value: sections,
-                        child: Text('$sections节'),
-                      ))
+                  .map(
+                    (sections) => DropdownMenuItem(
+                      value: sections,
+                      child: Text('$sections节'),
+                    ),
+                  )
                   .toList(),
               onChanged: (value) {
                 if (value != null) {
@@ -619,16 +892,18 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           FilledButton(
             onPressed: () {
-              context.read<SettingsBloc>().add(UpdateSectionConfig(
-                morningSections,
-                afternoonSections,
-                eveningSections,
-              ));
-              
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('课程时间段设置已更新')),
+              context.read<SettingsBloc>().add(
+                UpdateSectionConfig(
+                  morningSections,
+                  afternoonSections,
+                  eveningSections,
+                ),
               );
+
+              Navigator.of(context).pop();
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('课程时间段设置已更新')));
             },
             child: const Text('确定'),
           ),
@@ -645,7 +920,8 @@ class _ProfilePageState extends State<ProfilePage> {
   ) {
     final settingsState = context.read<SettingsBloc>().state;
     final editableSectionTimes = {
-      for (final sectionTime in currentSectionTimes) sectionTime.section: sectionTime,
+      for (final sectionTime in currentSectionTimes)
+        sectionTime.section: sectionTime,
     };
 
     for (int i = 1; i <= maxSections; i++) {
@@ -669,10 +945,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-
-
-
-
   TimeOfDay? _parseTimeOfDay(String value) {
     if (value.isEmpty) return null;
     final parts = value.split(':');
@@ -690,9 +962,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// 显示主题设置对话框
-  void _showThemeSettingDialog(BuildContext context, ThemeMode currentThemeMode) {
+  void _showThemeSettingDialog(
+    BuildContext context,
+    ThemeMode currentThemeMode,
+  ) {
     ThemeMode selectedTheme = currentThemeMode;
-    
+
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -734,7 +1009,9 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             FilledButton(
               onPressed: () {
-                context.read<SettingsBloc>().add(UpdateThemeMode(selectedTheme));
+                context.read<SettingsBloc>().add(
+                  UpdateThemeMode(selectedTheme),
+                );
                 Navigator.of(context).pop();
               },
               child: const Text('确定'),
@@ -758,27 +1035,27 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _handleAddWidgetTap(BuildContext context) async {
     if (!Platform.isAndroid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('桌面小组件目前仅支持在Android上添加')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('桌面小组件目前仅支持在Android上添加')));
       return;
     }
 
     try {
       final success = await _widgetChannel.invokeMethod<bool>('addDailyWidget');
       if (success == true && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已请求添加“今日课程”小组件')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('已请求添加“今日课程”小组件')));
       }
     } on PlatformException catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('添加小组件失败：${e.message ?? '未知错误'}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('添加小组件失败：${e.message ?? '未知错误'}')));
     } catch (_) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('添加小组件失败，请稍后再试')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('添加小组件失败，请稍后再试')));
     }
   }
 
@@ -819,7 +1096,9 @@ class _ProfilePageState extends State<ProfilePage> {
                       icon: const Icon(Icons.code, size: 16),
                       label: const Text('查看示例'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Theme.of(dialogContext).colorScheme.primary,
+                        foregroundColor: Theme.of(
+                          dialogContext,
+                        ).colorScheme.primary,
                       ),
                     ),
                   ),
@@ -867,10 +1146,7 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             Text('将当前的课程数据和时间表配置导出为JSON文件。'),
             SizedBox(height: 16),
-            Text(
-              '导出内容包括：',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
+            Text('导出内容包括：', style: TextStyle(fontWeight: FontWeight.w600)),
             SizedBox(height: 8),
             Text('• 所有课程信息', style: TextStyle(fontSize: 12)),
             Text('• 时间表配置（总周数、开学时间、节次时间等）', style: TextStyle(fontSize: 12)),
@@ -902,7 +1178,7 @@ class _ProfilePageState extends State<ProfilePage> {
   /// 显示示例JSON格式对话框
   void _showExampleDialog(BuildContext context) {
     final exampleJson = CourseImportService.getExampleJsonFormat();
-    
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -927,10 +1203,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 child: SelectableText(
                   exampleJson,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                  ),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
                 ),
               ),
               const SizedBox(height: 12),
@@ -972,11 +1245,11 @@ class _ProfilePageState extends State<ProfilePage> {
       final result = await CourseImportService.pickAndReadJsonFile();
       if (result == null) return; // 用户取消选择
       importData = result;
-    } catch(e) {
+    } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导入失败：${e.toString()}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('导入失败：${e.toString()}')));
       }
       return;
     }
@@ -984,10 +1257,8 @@ class _ProfilePageState extends State<ProfilePage> {
     // 确认对话框
     final hasTimer = importData.scheduleConfig != null;
     final confirmMessage = hasTimer
-        ? '找到 ${importData.courses
-        .length} 门课程和时间表配置，确定要导入吗？\n\n注意：这将清空现有的所有课程数据和时间表配置！'
-        : '找到 ${importData.courses
-        .length} 门课程，确定要导入吗？\n\n注意：这将清空现有的所有课程数据！';
+        ? '找到 ${importData.courses.length} 门课程和时间表配置，确定要导入吗？\n\n注意：这将清空现有的所有课程数据和时间表配置！'
+        : '找到 ${importData.courses.length} 门课程，确定要导入吗？\n\n注意：这将清空现有的所有课程数据！';
     showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1026,42 +1297,44 @@ class _StartSemesterSettingItem extends StatelessWidget {
     final lastDate = DateTime(now.year + 5, 12, 31);
 
     if (initialDate.isBefore(firstDate)) {
-        initialDate = firstDate;
+      initialDate = firstDate;
     } else if (initialDate.isAfter(lastDate)) {
-        initialDate = lastDate;
+      initialDate = lastDate;
     }
 
     final pickedDate = await showDatePicker(
-        context: context,
-        initialDate: initialDate,
-        firstDate: firstDate,
-        lastDate: lastDate,
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
 
     if (pickedDate == null) return;
 
-    final normalized = DateTime(pickedDate.year, pickedDate.month, pickedDate.day);
-    
+    final normalized = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+    );
+
     if (context.mounted) {
       context.read<SettingsBloc>().add(UpdateStartSemesterDate(normalized));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('开学日期已更新')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('开学日期已更新')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final subtitle = startDate == null
-            ? '未设置开学日期，点击进行设置'
-            : '当前：${_formatDate(startDate!)}';
+        ? '未设置开学日期，点击进行设置'
+        : '当前：${_formatDate(startDate!)}';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: ListTile(
         leading: Icon(
           Icons.calendar_month,
@@ -1069,15 +1342,15 @@ class _StartSemesterSettingItem extends StatelessWidget {
         ),
         title: Text(
           '开学日期设置',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           subtitle,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         trailing: Icon(
           Icons.chevron_right,
