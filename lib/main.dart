@@ -10,6 +10,7 @@ import 'package:schedu/bloc/settings/settings_state.dart';
 import 'package:schedu/gen/assets.gen.dart';
 import 'package:schedu/repository/app_settings_store.dart';
 import 'package:schedu/repository/course_repository.dart';
+import 'package:schedu/service/class_reminder_sync_coordinator.dart';
 import 'package:schedu/style/theme.dart';
 import 'package:schedu/view/route_names.dart';
 import 'package:schedu/view/routes.dart';
@@ -29,12 +30,14 @@ void main() async {
       if (trimmed.isEmpty) continue;
       final lines = trimmed.split('\n');
       final packageName = lines.first.trim();
-      final licenseText = lines.length > 1 ? lines.sublist(1).join('\n').trim() : '';
+      final licenseText = lines.length > 1
+          ? lines.sublist(1).join('\n').trim()
+          : '';
       if (licenseText.isEmpty) continue;
       yield LicenseEntryWithLineBreaks([packageName], licenseText);
     }
   });
-  
+
   runApp(const MyApp());
 }
 
@@ -42,8 +45,9 @@ _edgeToEdge() async {
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemUiOverlayStyle systemUiOverlayStyle = SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.transparent);
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+    );
     SystemChrome.setSystemUIOverlayStyle(systemUiOverlayStyle);
   }
 }
@@ -60,7 +64,15 @@ class MyApp extends StatelessWidget {
           dispose: (repository) {
             repository.dispose();
           },
-        )
+        ),
+        RepositoryProvider<ClassReminderSyncCoordinator>(
+          lazy: false,
+          create: (context) => ClassReminderSyncCoordinator(
+            context.read<CourseRepository>(),
+            AppSettingsStore.instance,
+          ),
+          dispose: (coordinator) => coordinator.dispose(),
+        ),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -72,7 +84,8 @@ class MyApp extends StatelessWidget {
           ),
         ],
         child: BlocBuilder<SettingsBloc, SettingsState>(
-          buildWhen: (previous, current) => previous.appSettings.themeMode != current.appSettings.themeMode,
+          buildWhen: (previous, current) =>
+              previous.appSettings.themeMode != current.appSettings.themeMode,
           builder: (context, state) {
             return MaterialApp(
               title: 'SchedU',
@@ -85,9 +98,7 @@ class MyApp extends StatelessWidget {
                 GlobalWidgetsLocalizations.delegate,
                 GlobalCupertinoLocalizations.delegate,
               ],
-              supportedLocales: const [
-                Locale('zh', 'CN'),
-              ],
+              supportedLocales: const [Locale('zh', 'CN')],
               initialRoute: RouteNames.MAIN,
               routes: Routes.routes,
             );

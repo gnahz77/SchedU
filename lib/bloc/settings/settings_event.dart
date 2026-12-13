@@ -54,9 +54,7 @@ class UpdateSectionTimes extends SettingsEvent {
 class UpdateWeeklyScheduleDisplay extends SettingsEvent {
   final bool showWeekend;
 
-  const UpdateWeeklyScheduleDisplay({
-    required this.showWeekend,
-  });
+  const UpdateWeeklyScheduleDisplay({required this.showWeekend});
 
   @override
   List<Object?> get props => [showWeekend];
@@ -94,4 +92,20 @@ class UpdateShowNonCurrentWeekCourses extends SettingsEvent {
   const UpdateShowNonCurrentWeekCourses(this.show);
   @override
   List<Object?> get props => [show];
+}
+
+/// 更新是否开启上课提醒
+class UpdateClassReminderEnabled extends SettingsEvent {
+  final bool enabled;
+  const UpdateClassReminderEnabled(this.enabled);
+  @override
+  List<Object?> get props => [enabled];
+}
+
+/// 更新上课提醒提前分钟数
+class UpdateClassReminderAdvanceMinutes extends SettingsEvent {
+  final int minutes;
+  const UpdateClassReminderAdvanceMinutes(this.minutes);
+  @override
+  List<Object?> get props => [minutes];
 }

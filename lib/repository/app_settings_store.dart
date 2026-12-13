@@ -17,7 +17,11 @@ class AppSettingsStore {
   static const String _keySectionTimes = 'section_times';
   static const String _keyStartSemester = 'start_semester';
   static const String _keyStartWithSunday = 'start_with_sunday';
-  static const String _keyShowNonCurrentWeekCourses = 'show_non_current_week_courses';
+  static const String _keyShowNonCurrentWeekCourses =
+      'show_non_current_week_courses';
+  static const String _keyClassReminderEnabled = 'class_reminder_enabled';
+  static const String _keyClassReminderAdvanceMinutes =
+      'class_reminder_advance_minutes';
 
   static AppSettingsStore? _instance;
   static AppSettingsStore get instance => _instance ??= AppSettingsStore._();
@@ -47,12 +51,19 @@ class AppSettingsStore {
         eveningSections: prefs.getInt(_keyEveningSections) ?? 2,
         sectionTimes: prefs.getString(_keySectionTimes) != null
             ? (jsonDecode(prefs.getString(_keySectionTimes)!) as List<dynamic>)
-                .map((item) => SectionTime.fromJson(item))
-                .toList()
+                  .map((item) => SectionTime.fromJson(item))
+                  .toList()
             : AppSettings.defaultSectionTimes,
-        startSemester: prefs.getInt(_keyStartSemester) ?? DateTime.now().millisecondsSinceEpoch,
+        startSemester:
+            prefs.getInt(_keyStartSemester) ??
+            DateTime.now().millisecondsSinceEpoch,
         startWithSunday: prefs.getBool(_keyStartWithSunday) ?? false,
-        showNonCurrentWeekCourses: prefs.getBool(_keyShowNonCurrentWeekCourses) ?? false,
+        showNonCurrentWeekCourses:
+            prefs.getBool(_keyShowNonCurrentWeekCourses) ?? false,
+        classReminderEnabled: prefs.getBool(_keyClassReminderEnabled) ?? false,
+        classReminderAdvanceMinutes: _normalizeClassReminderAdvanceMinutes(
+          prefs.getInt(_keyClassReminderAdvanceMinutes),
+        ),
       );
       _streamController.add(_data);
     });
@@ -76,13 +87,19 @@ class AppSettingsStore {
     _streamController.add(_data);
   }
 
+  static int _normalizeClassReminderAdvanceMinutes(int? minutes) {
+    if (minutes != null &&
+        AppSettings.classReminderAdvanceOptions.contains(minutes)) {
+      return minutes;
+    }
+    return AppSettings.defaultClassReminderAdvanceMinutes;
+  }
+
   /// 设置本学期总周数
   Future<void> setTotalWeeks(int weeks) async {
     await _update((prefs) async {
       await prefs.setInt(_keyTotalWeeks, weeks);
-      _data = _data.copyWith(
-        totalWeeks: weeks,
-      );
+      _data = _data.copyWith(totalWeeks: weeks);
     });
   }
 
@@ -90,9 +107,7 @@ class AppSettingsStore {
   Future<void> setThemeMode(ThemeMode mode) async {
     await _update((prefs) async {
       await prefs.setString(_keyThemeMode, mode.name);
-      _data = _data.copyWith(
-        themeMode: mode,
-      );
+      _data = _data.copyWith(themeMode: mode);
     });
   }
 
@@ -100,9 +115,7 @@ class AppSettingsStore {
   Future<void> setShowWeekend(bool show) async {
     await _update((prefs) async {
       await prefs.setBool(_keyShowWeekend, show);
-      _data = _data.copyWith(
-        showWeekend: show,
-      );
+      _data = _data.copyWith(showWeekend: show);
     });
   }
 
@@ -110,9 +123,7 @@ class AppSettingsStore {
   Future<void> setMorningSections(int sections) async {
     await _update((prefs) async {
       await prefs.setInt(_keyMorningSections, sections);
-      _data = _data.copyWith(
-        morningSections: sections,
-      );
+      _data = _data.copyWith(morningSections: sections);
     });
   }
 
@@ -120,9 +131,7 @@ class AppSettingsStore {
   Future<void> setAfternoonSections(int sections) async {
     await _update((prefs) async {
       await prefs.setInt(_keyAfternoonSections, sections);
-      _data = _data.copyWith(
-        afternoonSections: sections,
-      );
+      _data = _data.copyWith(afternoonSections: sections);
     });
   }
 
@@ -130,9 +139,7 @@ class AppSettingsStore {
   Future<void> setEveningSections(int sections) async {
     await _update((prefs) async {
       await prefs.setInt(_keyEveningSections, sections);
-      _data = _data.copyWith(
-        eveningSections: sections,
-      );
+      _data = _data.copyWith(eveningSections: sections);
     });
   }
 
@@ -140,9 +147,7 @@ class AppSettingsStore {
   Future<void> setStartSemester(int timestamp) async {
     await _update((prefs) async {
       await prefs.setInt(_keyStartSemester, timestamp);
-      _data = _data.copyWith(
-        startSemester: timestamp,
-      );
+      _data = _data.copyWith(startSemester: timestamp);
     });
   }
 
@@ -150,9 +155,7 @@ class AppSettingsStore {
   Future<void> setStartWithSunday(bool startWithSunday) async {
     await _update((prefs) async {
       await prefs.setBool(_keyStartWithSunday, startWithSunday);
-      _data = _data.copyWith(
-        startWithSunday: startWithSunday,
-      );
+      _data = _data.copyWith(startWithSunday: startWithSunday);
     });
   }
 
@@ -160,27 +163,44 @@ class AppSettingsStore {
   Future<void> setShowNonCurrentWeekCourses(bool show) async {
     await _update((prefs) async {
       await prefs.setBool(_keyShowNonCurrentWeekCourses, show);
-      _data = _data.copyWith(
-        showNonCurrentWeekCourses: show,
-      );
+      _data = _data.copyWith(showNonCurrentWeekCourses: show);
+    });
+  }
+
+  /// 设置是否开启上课提醒
+  Future<void> setClassReminderEnabled(bool enabled) async {
+    await _update((prefs) async {
+      await prefs.setBool(_keyClassReminderEnabled, enabled);
+      _data = _data.copyWith(classReminderEnabled: enabled);
+    });
+  }
+
+  /// 设置上课提醒提前分钟数
+  Future<void> setClassReminderAdvanceMinutes(int minutes) async {
+    final normalized = _normalizeClassReminderAdvanceMinutes(minutes);
+    await _update((prefs) async {
+      await prefs.setInt(_keyClassReminderAdvanceMinutes, normalized);
+      _data = _data.copyWith(classReminderAdvanceMinutes: normalized);
     });
   }
 
   /// 设置节次时间
   Future<void> setSectionTimesList(List<SectionTime> sectionTimes) async {
     await _update((prefs) async {
-      final timesString = jsonEncode(sectionTimes.map((st) => st.toJson()).toList());
-      await prefs.setString(_keySectionTimes, timesString);
-      _data = _data.copyWith(
-        sectionTimes: sectionTimes,
+      final timesString = jsonEncode(
+        sectionTimes.map((st) => st.toJson()).toList(),
       );
+      await prefs.setString(_keySectionTimes, timesString);
+      _data = _data.copyWith(sectionTimes: sectionTimes);
     });
   }
 
   /// 导入时间表配置
   Future<void> importScheduleConfig(ScheduleConfig config) async {
     // 导入总周数
-    if (config.totalWeek != null && config.totalWeek! >= 1 && config.totalWeek! <= 50) {
+    if (config.totalWeek != null &&
+        config.totalWeek! >= 1 &&
+        config.totalWeek! <= 50) {
       await setTotalWeeks(config.totalWeek!);
     }
 
@@ -204,10 +224,14 @@ class AppSettingsStore {
     }
 
     // 导入课程时间段设置
-    if (config.forenoon != null && config.forenoon! >= 1 && config.forenoon! <= 10) {
+    if (config.forenoon != null &&
+        config.forenoon! >= 1 &&
+        config.forenoon! <= 10) {
       await setMorningSections(config.forenoon!);
     }
-    if (config.afternoon != null && config.afternoon! >= 0 && config.afternoon! <= 10) {
+    if (config.afternoon != null &&
+        config.afternoon! >= 0 &&
+        config.afternoon! <= 10) {
       await setAfternoonSections(config.afternoon!);
     }
     if (config.night != null && config.night! >= 0 && config.night! <= 10) {
@@ -219,9 +243,9 @@ class AppSettingsStore {
       // 验证节次时间格式
       final validSections = config.sections!.where((section) {
         return section.section >= 1 &&
-               section.section <= 30 &&
-               _isValidTimeFormat(section.startTime) &&
-               _isValidTimeFormat(section.endTime);
+            section.section <= 30 &&
+            _isValidTimeFormat(section.startTime) &&
+            _isValidTimeFormat(section.endTime);
       }).toList();
       validSections.sort((a, b) => a.section.compareTo(b.section));
 
@@ -243,15 +267,16 @@ class AppSettingsStore {
     final minute = int.tryParse(parts[1]);
 
     return hour != null &&
-           minute != null &&
-           hour >= 0 &&
-           hour <= 23 &&
-           minute >= 0 &&
-           minute <= 59;
+        minute != null &&
+        hour >= 0 &&
+        hour <= 23 &&
+        minute >= 0 &&
+        minute <= 59;
   }
 
   /// 规范化日期（去除时间部分）
-  DateTime _normalizeDate(DateTime date) => DateTime(date.year, date.month, date.day);
+  DateTime _normalizeDate(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
 
   /// 导出当前时间表配置
   Future<ScheduleConfig> exportScheduleConfig() async {
