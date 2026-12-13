@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -8,7 +9,9 @@ import 'package:schedu/bloc/jw_import/jw_import_webview_event.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_state.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_side_effect.dart';
 import 'package:schedu/repository/jw_import_settings.dart';
+import 'package:schedu/service/js_script_service.dart';
 import 'package:schedu/view/widget/flutter_webview.dart';
+
 import '../../bloc/jw_import/jw_import_config_side_effect.dart';
 import '../../gen/assets.gen.dart';
 
@@ -24,6 +27,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
   late final FlutterWebViewController _webViewController;
   StreamSubscription<JwImportWebviewSideEffect>? _sideEffectSubscription;
   bool _isInitialized = false;
+  bool _isExecutingJs = false;
 
   @override
   void initState() {
@@ -31,9 +35,12 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     _webViewController = FlutterWebViewController();
     _webViewController.clearCookies();
     _webViewController.clearLocalStorage();
-    
+
     // 监听副作用事件
-    _sideEffectSubscription = context.read<JwImportWebviewBloc>().sideEffects.listen(_handleSideEffect);
+    _sideEffectSubscription = context
+        .read<JwImportWebviewBloc>()
+        .sideEffects
+        .listen(_handleSideEffect);
   }
 
   @override
@@ -41,8 +48,12 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     super.didChangeDependencies();
     if (!_isInitialized) {
       _isInitialized = true;
-      final args = ModalRoute.of(context)?.settings.arguments as JwImportWebviewArguments;
-      context.read<JwImportWebviewBloc>().add(InitializeWebView(arguments: args));
+      final args =
+          ModalRoute.of(context)?.settings.arguments
+              as JwImportWebviewArguments;
+      context.read<JwImportWebviewBloc>().add(
+        InitializeWebView(arguments: args),
+      );
       _loadUrl(args.jwUrl);
       if (args.strongPrompt != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -95,8 +106,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       }
     } else if (effect is ShowImportConfirmDialog) {
       _showImportConfirmDialog(effect.courseCount);
-    } else if (effect is HideImportConfirmDialog) {
-    }
+    } else if (effect is HideImportConfirmDialog) {}
   }
 
   /// 显示导入确认对话框
@@ -106,9 +116,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
         title: const Text('确认导入'),
-        content: Text(
-          '找到 $courseCount 门课程，确定要导入吗？\n\n注意：这将清空现有的所有课程数据！',
-        ),
+        content: Text('找到 $courseCount 门课程，确定要导入吗？\n\n注意：这将清空现有的所有课程数据！'),
         actions: [
           TextButton(
             onPressed: () {
@@ -120,7 +128,9 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
-              context.read<JwImportWebviewBloc>().add(const ConfirmImportCourses());
+              context.read<JwImportWebviewBloc>().add(
+                const ConfirmImportCourses(),
+              );
             },
             child: const Text('确认导入'),
           ),
@@ -136,12 +146,17 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
 
   /// 解析并导入课程数据
   Future<void> _parseAndImport() async {
+    final args = context.read<JwImportWebviewBloc>().state.arguments;
+
+    // JS 脚本模式：直接在当前页面执行脚本
+    if (args is JsImportWebviewArguments) {
+      await _executeJsImport(args);
+      return;
+    }
+
     try {
       // 获取页面HTML内容
-      final args = context.read<JwImportWebviewBloc>().state.arguments;
-      final script = args is JsImportWebviewArguments
-          ? args.script
-          : await rootBundle.loadString(Assets.scheduleParse);
+      final script = await rootBundle.loadString(Assets.scheduleParse);
       final result = await _webViewController.runJavaScriptReturningResult(
         '(function() { \n $script \n return getSchedule(); \n})()',
       );
@@ -151,13 +166,74 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       }
       final resultJson = jsonDecode(result);
       if (resultJson['success'] != true) {
-        _showParseFailedDialog(resultJson['error'] ?? '解析失败，未能找到课程表部分\n请确认已登录并打开课程表页面');
+        _showParseFailedDialog(
+          resultJson['error'] ?? '解析失败，未能找到课程表部分\n请确认已登录并打开课程表页面',
+        );
         return;
       }
-      
+
       _showParseDialog(resultJson);
     } catch (e) {
       _showSnackBar('获取页面内容失败: $e', isError: true);
+    }
+  }
+
+  /// 执行用户选择的 JS 脚本并解析课程
+  Future<void> _executeJsImport(JsImportWebviewArguments args) async {
+    if (_isExecutingJs) return;
+
+    if (args.script.trim().isEmpty) {
+      _showSnackBar('脚本内容为空，请返回配置页面选择或填写脚本', isError: true);
+      return;
+    }
+
+    setState(() => _isExecutingJs = true);
+    try {
+      final wrapped = JsScriptService.buildExecutionWrapper(
+        args.script,
+        args.entryFunction,
+      );
+      final rawResult = await _webViewController
+          .runJavaScriptReturningResult(wrapped)
+          .timeout(const Duration(seconds: 30));
+
+      if (!mounted) return;
+
+      final decoded = JsScriptService.decodeExecutionResult(rawResult);
+      if (decoded == null) {
+        _showParseFailedDialog(
+          '脚本未返回结果，请确认脚本语法正确、入口函数已定义，'
+          '且当前页面包含可解析的课程数据',
+        );
+        return;
+      }
+      if (decoded is! Map) {
+        _showParseFailedDialog('脚本返回值格式不正确，应为课程数组或 { success, courses } 对象');
+        return;
+      }
+      if (decoded['success'] == false) {
+        _showParseFailedDialog(
+          (decoded['error'] ?? decoded['message'] ?? '脚本执行失败').toString(),
+        );
+        return;
+      }
+      if (decoded['courses'] is! List) {
+        _showParseFailedDialog('脚本未返回 courses 课程数组');
+        return;
+      }
+
+      context.read<JwImportWebviewBloc>().add(ParseAndImportCourses(decoded));
+    } catch (e) {
+      if (!mounted) return;
+      if (e is TimeoutException) {
+        _showParseFailedDialog('脚本执行超时，请确认脚本没有死循环或长时间阻塞页面');
+      } else {
+        _showParseFailedDialog('脚本执行失败: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExecutingJs = false);
+      }
     }
   }
 
@@ -166,7 +242,6 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     final html = resultJson['html'] as String;
     final args = context.read<JwImportWebviewBloc>().state.arguments;
     final aiArgs = args is AiImportWebviewArguments ? args : null;
-    final jsArgs = args is JsImportWebviewArguments ? args : null;
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -178,17 +253,16 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
             Text('已获取到页面内容（${html.length}字符）'),
             const SizedBox(height: 16),
             Text(
-              args!.importMode == 'ai' ? '使用AI解析课程表数据...' : '使用JS脚本解析课程表数据...',
+              args!.importMode == 'ai' ? '使用AI解析课程表数据...' : '使用系统服务解析课程表数据...',
               style: const TextStyle(fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 16),
             if (aiArgs != null) ...[
               Text('服务商: ${aiArgs.providerName}'),
               Text('AI模型: ${aiArgs.aiModel}'),
-              if (aiArgs.maxTextLength > 0) Text('最大发送文本长度: ${aiArgs.maxTextLength}'),
+              if (aiArgs.maxTextLength > 0)
+                Text('最大发送文本长度: ${aiArgs.maxTextLength}'),
               Text('BaseUrl: ${aiArgs.baseUrl}'),
-            ] else if (jsArgs != null) ...[
-              Text('JS脚本长度: ${jsArgs.script.length} 字符'),
             ],
           ],
         ),
@@ -201,7 +275,9 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
             FilledButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                context.read<JwImportWebviewBloc>().add(ParseAndImportCourses(resultJson));
+                context.read<JwImportWebviewBloc>().add(
+                  ParseAndImportCourses(resultJson),
+                );
               },
               child: const Text('开始解析'),
             ),
@@ -231,62 +307,63 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     final bloc = context.read<JwImportWebviewBloc>();
     showModalBottomSheet(
       context: context,
-      builder: (context) => BlocBuilder<JwImportWebviewBloc, JwImportWebviewState>(
-        bloc: bloc,
-        builder: (context, state) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: const Text('刷新页面'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _refreshPage();
-                },
+      builder: (context) =>
+          BlocBuilder<JwImportWebviewBloc, JwImportWebviewState>(
+            bloc: bloc,
+            builder: (context, state) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.refresh),
+                    title: const Text('刷新页面'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _refreshPage();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.arrow_back),
+                    title: const Text('后退'),
+                    onTap: () async {
+                      Navigator.pop(context);
+                      if (await _webViewController.canGoBack()) {
+                        _webViewController.goBack();
+                      }
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.arrow_forward),
+                    title: const Text('前进'),
+                    onTap: () async {
+                      Navigator.pop(context);
+                      if (await _webViewController.canGoForward()) {
+                        _webViewController.goForward();
+                      }
+                    },
+                  ),
+                  SwitchListTile(
+                    value: state.isDesktopMode,
+                    onChanged: (value) {
+                      bloc.add(ToggleDesktopMode(value));
+                      _webViewController.setDesktopMode(value);
+                    },
+                    title: const Text('桌面版网站'),
+                    secondary: const Icon(Icons.desktop_windows),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.settings),
+                    title: const Text('返回配置'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.pop(context);
+                    },
+                  ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.arrow_back),
-                title: const Text('后退'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  if (await _webViewController.canGoBack()) {
-                    _webViewController.goBack();
-                  }
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.arrow_forward),
-                title: const Text('前进'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  if (await _webViewController.canGoForward()) {
-                    _webViewController.goForward();
-                  }
-                },
-              ),
-              SwitchListTile(
-                value: state.isDesktopMode,
-                onChanged: (value) {
-                  bloc.add(ToggleDesktopMode(value));
-                  _webViewController.setDesktopMode(value);
-                },
-                title: const Text('桌面版网站'),
-                secondary: const Icon(Icons.desktop_windows),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('返回配置'),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.pop(context);
-                },
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
     );
   }
 
@@ -306,9 +383,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
         // 参数未提供时显示错误页面
         if (state.arguments == null && state.hasError) {
           return Scaffold(
-            appBar: AppBar(
-              title: const Text('教务系统'),
-            ),
+            appBar: AppBar(title: const Text('教务系统')),
             body: Center(
               child: Text(
                 state.errorMessage.isNotEmpty
@@ -341,16 +416,24 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                 FlutterWebView(
                   controller: _webViewController,
                   onPageStarted: (url) {
-                    context.read<JwImportWebviewBloc>().add(PageStarted(url: url));
+                    context.read<JwImportWebviewBloc>().add(
+                      PageStarted(url: url),
+                    );
                   },
                   onProgress: (progress) {
-                    context.read<JwImportWebviewBloc>().add(PageProgressUpdated(progress));
+                    context.read<JwImportWebviewBloc>().add(
+                      PageProgressUpdated(progress),
+                    );
                   },
                   onPageFinished: (url, title) {
-                    context.read<JwImportWebviewBloc>().add(PageFinished(url: url, title: title));
+                    context.read<JwImportWebviewBloc>().add(
+                      PageFinished(url: url, title: title),
+                    );
                   },
                   onWebResourceError: (description) {
-                    context.read<JwImportWebviewBloc>().add(PageLoadError(description));
+                    context.read<JwImportWebviewBloc>().add(
+                      PageLoadError(description),
+                    );
                   },
                 ),
 
@@ -362,7 +445,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                 ),
 
               // 解析中遮罩
-              if (state.isParsing || state.isImporting)
+              if (state.isParsing || state.isImporting || _isExecutingJs)
                 Container(
                   color: Colors.black54,
                   child: Center(
@@ -378,37 +461,63 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                             Text(
                               state.isImporting
                                   ? '正在导入课程...'
-                                  : (state.parsingStatus ?? '正在解析...'),
+                                  : (_isExecutingJs
+                                        ? '正在执行导入脚本...'
+                                        : (state.parsingStatus ?? '正在解析...')),
                               style: Theme.of(context).textTheme.bodyLarge,
                               textAlign: TextAlign.center,
                             ),
+                            if (_isExecutingJs) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                '脚本：${state.arguments is JsImportWebviewArguments ? (state.arguments as JsImportWebviewArguments).scriptName : ''}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
                             // AI返回内容长度提示
-                            if (state.isParsing && state.aiResponseLength > 0) ...[
+                            if (state.isParsing &&
+                                state.aiResponseLength > 0) ...[
                               const SizedBox(height: 12),
                               Text(
                                 'AI已返回内容：${state.aiResponseLength} 字符',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
                               ),
                             ],
                             if (state.isParsing &&
                                 (state.parseProvider?.isNotEmpty == true ||
-                                    state.parseModelName?.isNotEmpty == true)) ...[
+                                    state.parseModelName?.isNotEmpty ==
+                                        true)) ...[
                               const SizedBox(height: 12),
                               if (state.parseProvider?.isNotEmpty == true)
                                 Text(
                                   '服务提供商：${state.parseProvider}',
-                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  ),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
                                 ),
                               if (state.parseModelName?.isNotEmpty == true)
                                 Text(
                                   '解析模型：${state.parseModelName}',
-                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  ),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
                                 ),
                             ],
                           ],
@@ -439,8 +548,11 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                         const SizedBox(height: 16),
                         Text(
                           state.errorMessage,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                           textAlign: TextAlign.center,
                         ),
@@ -467,7 +579,11 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                 ),
             ],
           ),
-          floatingActionButton: (state.hasError || state.isParsing || state.isImporting)
+          floatingActionButton:
+              (state.hasError ||
+                  state.isParsing ||
+                  state.isImporting ||
+                  _isExecutingJs)
               ? null
               : FloatingActionButton.extended(
                   onPressed: _parseAndImport,

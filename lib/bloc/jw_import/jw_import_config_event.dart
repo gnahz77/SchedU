@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../model/js_import_script.dart';
+
 /// JW导入配置事件基类
 abstract class JwImportConfigEvent extends Equatable {
   const JwImportConfigEvent();
@@ -112,4 +114,76 @@ class SaveConfigEvent extends JwImportConfigEvent {
 /// 测试AI服务事件
 class TestAiServiceEvent extends JwImportConfigEvent {
   const TestAiServiceEvent();
+}
+
+/// 加载脚本仓库列表事件
+class LoadJsScriptsEvent extends JwImportConfigEvent {
+  /// 是否强制重新从网络加载（false 时优先使用缓存）
+  final bool forceRefresh;
+
+  const LoadJsScriptsEvent({this.forceRefresh = false});
+
+  @override
+  List<Object?> get props => [forceRefresh];
+}
+
+/// 更新 JS 脚本来源事件
+class UpdateJsScriptSourceEvent extends JwImportConfigEvent {
+  final String source;
+
+  const UpdateJsScriptSourceEvent(this.source);
+
+  @override
+  List<Object?> get props => [source];
+}
+
+/// 应用脚本仓库设置事件
+class ApplyJsScriptRepositorySettingsEvent extends JwImportConfigEvent {
+  final JsScriptRepositorySource source;
+
+  /// 自定义仓库地址；切换回默认仓库时仍保留，便于再次切换
+  final String url;
+
+  const ApplyJsScriptRepositorySettingsEvent({
+    required this.source,
+    required this.url,
+  });
+
+  @override
+  List<Object?> get props => [source, url];
+}
+
+/// 选择仓库中的脚本事件
+class SelectJsScriptEvent extends JwImportConfigEvent {
+  final String scriptId;
+
+  const SelectJsScriptEvent(this.scriptId);
+
+  @override
+  List<Object?> get props => [scriptId];
+}
+
+/// 更新脚本 URL 事件
+class UpdateJsScriptUrlEvent extends JwImportConfigEvent {
+  final String url;
+
+  const UpdateJsScriptUrlEvent(this.url);
+
+  @override
+  List<Object?> get props => [url];
+}
+
+/// 从 URL 下载脚本事件
+class DownloadJsScriptFromUrlEvent extends JwImportConfigEvent {
+  const DownloadJsScriptFromUrlEvent();
+}
+
+/// 更新手动输入的脚本内容事件
+class UpdateManualJsScriptContentEvent extends JwImportConfigEvent {
+  final String content;
+
+  const UpdateManualJsScriptContentEvent(this.content);
+
+  @override
+  List<Object?> get props => [content];
 }

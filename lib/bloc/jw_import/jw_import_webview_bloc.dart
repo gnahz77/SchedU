@@ -14,14 +14,18 @@ import 'jw_import_webview_state.dart';
 import 'jw_import_webview_side_effect.dart';
 
 /// JwImportWebview BLoC
-class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewState> {
+class JwImportWebviewBloc
+    extends Bloc<JwImportWebviewEvent, JwImportWebviewState> {
   final CourseRepository _courseRepository;
-  
-  /// 副作用事件流
-  final _sideEffectController = StreamController<JwImportWebviewSideEffect>.broadcast();
-  Stream<JwImportWebviewSideEffect> get sideEffects => _sideEffectController.stream;
 
-  JwImportWebviewBloc(this._courseRepository) : super(const JwImportWebviewState()) {
+  /// 副作用事件流
+  final _sideEffectController =
+      StreamController<JwImportWebviewSideEffect>.broadcast();
+  Stream<JwImportWebviewSideEffect> get sideEffects =>
+      _sideEffectController.stream;
+
+  JwImportWebviewBloc(this._courseRepository)
+    : super(const JwImportWebviewState()) {
     on<InitializeWebView>(_onInitializeWebView);
     on<PageStarted>(_onPageStarted);
     on<PageProgressUpdated>(_onPageProgressUpdated);
@@ -49,29 +53,22 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
     Emitter<JwImportWebviewState> emit,
   ) {
     if (event.arguments == null) {
-      emit(state.copyWith(
-        hasError: true,
-        errorMessage: '未提供必要的参数，请返回配置页面进行设置',
-        isLoading: false,
-      ));
+      emit(
+        state.copyWith(
+          hasError: true,
+          errorMessage: '未提供必要的参数，请返回配置页面进行设置',
+          isLoading: false,
+        ),
+      );
       return;
     }
 
-    emit(state.copyWith(
-      arguments: event.arguments,
-      isLoading: true,
-    ));
+    emit(state.copyWith(arguments: event.arguments, isLoading: true));
   }
 
   /// 页面开始加载
-  void _onPageStarted(
-    PageStarted event,
-    Emitter<JwImportWebviewState> emit,
-  ) {
-    emit(state.copyWith(
-      isLoading: true,
-      hasError: false,
-    ));
+  void _onPageStarted(PageStarted event, Emitter<JwImportWebviewState> emit) {
+    emit(state.copyWith(isLoading: true, hasError: false));
   }
 
   /// 页面加载进度更新
@@ -83,14 +80,15 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
   }
 
   /// 页面加载完成
-  void _onPageFinished(
-    PageFinished event,
-    Emitter<JwImportWebviewState> emit,
-  ) {
-    emit(state.copyWith(
-      isLoading: false,
-      pageTitle: (event.title?.isNotEmpty == true) ? event.title : state.pageTitle,
-    ));
+  void _onPageFinished(PageFinished event, Emitter<JwImportWebviewState> emit) {
+    emit(
+      state.copyWith(
+        isLoading: false,
+        pageTitle: (event.title?.isNotEmpty == true)
+            ? event.title
+            : state.pageTitle,
+      ),
+    );
   }
 
   /// 页面加载错误
@@ -131,8 +129,90 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
     } else if (args is AiImportWebviewArguments) {
       // 使用用户配置的AI服务
       await _parseWithCustomAIService(args, event, emit);
+    } else if (args is JsImportWebviewArguments) {
+      // 使用 JS 脚本的解析结果
+      await _parseWithJsScriptResult(event.data, emit);
     } else {
-      _emitSideEffect(const ShowSnackBarMessage('JS导入功能开发中...', isError: false));
+      _emitSideEffect(const ShowSnackBarMessage('无法识别的导入模式', isError: true));
+    }
+  }
+
+  /// 处理 JS 脚本返回的课程数据
+  Future<void> _parseWithJsScriptResult(
+    dynamic data,
+    Emitter<JwImportWebviewState> emit,
+  ) async {
+    emit(
+      state.copyWith(
+        isParsing: true,
+        parsingStatus: '正在解析脚本返回的课程数据...',
+        aiResponseLength: 0,
+        clearParseServiceInfo: true,
+      ),
+    );
+
+    try {
+      dynamic result = data;
+      if (result is String) {
+        result = jsonDecode(result);
+      }
+      if (result is List) {
+        result = <String, dynamic>{'success': true, 'courses': result};
+      }
+      if (result is! Map) {
+        throw Exception('脚本返回值不是有效的对象');
+      }
+
+      if (result['success'] == false) {
+        final error = result['error'] ?? result['message'] ?? '脚本执行失败';
+        throw Exception(error);
+      }
+
+      dynamic coursesData = result['courses'];
+      if (coursesData is String) {
+        coursesData = jsonDecode(coursesData);
+      }
+      if (coursesData is! List) {
+        throw Exception('脚本未返回 courses 课程数组');
+      }
+
+      final courses = _parseCoursesFromJson(coursesData);
+
+      if (courses.isEmpty) {
+        emit(
+          state.copyWith(
+            isParsing: false,
+            clearParsingStatus: true,
+            aiResponseLength: 0,
+            clearParseServiceInfo: true,
+          ),
+        );
+        _emitSideEffect(
+          const ShowSnackBarMessage('脚本未返回有效的课程数据', isError: true),
+        );
+        return;
+      }
+
+      emit(
+        state.copyWith(
+          isParsing: false,
+          parsedCourses: courses,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+          clearParseServiceInfo: true,
+        ),
+      );
+      _emitSideEffect(ShowImportConfirmDialog(courses.length));
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isParsing: false,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+          clearParseServiceInfo: true,
+        ),
+      );
+      _emitSideEffect(ShowSnackBarMessage('脚本解析失败: $e', isError: true));
     }
   }
 
@@ -141,12 +221,14 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
     ParseAndImportCourses event,
     Emitter<JwImportWebviewState> emit,
   ) async {
-    emit(state.copyWith(
-      isParsing: true,
-      parsingStatus: '正在获取页面内容...',
-      aiResponseLength: 0,
-      clearParseServiceInfo: true,
-    ));
+    emit(
+      state.copyWith(
+        isParsing: true,
+        parsingStatus: '正在获取页面内容...',
+        aiResponseLength: 0,
+        clearParseServiceInfo: true,
+      ),
+    );
 
     try {
       emit(state.copyWith(parsingStatus: '正在调用系统解析服务...'));
@@ -164,16 +246,20 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
         rawText: rawText,
       )) {
         if (streamEvent is SchedUStreamStartEvent) {
-          emit(state.copyWith(
-            parsingStatus: streamEvent.message,
-            parseProvider: streamEvent.provider,
-            parseModelName: streamEvent.modelName,
-          ));
+          emit(
+            state.copyWith(
+              parsingStatus: streamEvent.message,
+              parseProvider: streamEvent.provider,
+              parseModelName: streamEvent.modelName,
+            ),
+          );
         } else if (streamEvent is SchedUStreamProgressEvent) {
-          emit(state.copyWith(
-            parsingStatus: '正在接收解析结果...',
-            aiResponseLength: streamEvent.length,
-          ));
+          emit(
+            state.copyWith(
+              parsingStatus: '正在接收解析结果...',
+              aiResponseLength: streamEvent.length,
+            ),
+          );
         } else if (streamEvent is SchedUStreamCompleteEvent) {
           if (streamEvent.success && streamEvent.content != null) {
             fullResponse = streamEvent.content!;
@@ -191,31 +277,39 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       final courses = _parseCoursesFromResponse(fullResponse);
 
       if (courses.isEmpty) {
-          emit(state.copyWith(
+        emit(
+          state.copyWith(
             isParsing: false,
             clearParsingStatus: true,
             aiResponseLength: 0,
             clearParseServiceInfo: true,
-          ));
-        _emitSideEffect(const ShowSnackBarMessage('未能从页面中解析出课程数据', isError: true));
+          ),
+        );
+        _emitSideEffect(
+          const ShowSnackBarMessage('未能从页面中解析出课程数据', isError: true),
+        );
         return;
       }
 
       // 保存解析结果并显示确认对话框
-      emit(state.copyWith(
-        isParsing: false,
-        parsedCourses: courses,
-        clearParsingStatus: true,
-        aiResponseLength: 0,
-      ));
+      emit(
+        state.copyWith(
+          isParsing: false,
+          parsedCourses: courses,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+        ),
+      );
       _emitSideEffect(ShowImportConfirmDialog(courses.length));
     } catch (e) {
-      emit(state.copyWith(
-        isParsing: false,
-        clearParsingStatus: true,
-        aiResponseLength: 0,
-        clearParseServiceInfo: true,
-      ));
+      emit(
+        state.copyWith(
+          isParsing: false,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+          clearParseServiceInfo: true,
+        ),
+      );
       _emitSideEffect(ShowSnackBarMessage('解析失败: $e', isError: true));
     }
   }
@@ -226,11 +320,13 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
     ParseAndImportCourses event,
     Emitter<JwImportWebviewState> emit,
   ) async {
-    emit(state.copyWith(
-      isParsing: true,
-      parsingStatus: '正在获取页面内容...',
-      aiResponseLength: 0,
-    ));
+    emit(
+      state.copyWith(
+        isParsing: true,
+        parsingStatus: '正在获取页面内容...',
+        aiResponseLength: 0,
+      ),
+    );
 
     try {
       // 加载系统提示词
@@ -240,7 +336,8 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
 
       String htmlContent = event.data['html'] as String;
       String rawText = event.data['text'] as String;
-      var prompt = '```html\n$htmlContent\n```\n'
+      var prompt =
+          '```html\n$htmlContent\n```\n'
           '\n```raw-text\n$rawText\n```';
 
       // 如果设置了最大文本长度，进行截断
@@ -265,12 +362,14 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       String fullResponse = '';
       await for (final chunk in aiService.chatStream(request: request)) {
         fullResponse += chunk;
-        
+
         // 实时更新UI显示已接收的内容长度
-        emit(state.copyWith(
-          parsingStatus: '正在接收AI返回内容...',
-          aiResponseLength: fullResponse.length,
-        ));
+        emit(
+          state.copyWith(
+            parsingStatus: '正在接收AI返回内容...',
+            aiResponseLength: fullResponse.length,
+          ),
+        );
       }
 
       emit(state.copyWith(parsingStatus: '正在解析AI返回结果...'));
@@ -279,29 +378,37 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       final courses = _parseCoursesFromResponse(fullResponse);
 
       if (courses.isEmpty) {
-        emit(state.copyWith(
-          isParsing: false,
-          clearParsingStatus: true,
-          aiResponseLength: 0,
-        ));
-        _emitSideEffect(const ShowSnackBarMessage('未能从页面中解析出课程数据', isError: true));
+        emit(
+          state.copyWith(
+            isParsing: false,
+            clearParsingStatus: true,
+            aiResponseLength: 0,
+          ),
+        );
+        _emitSideEffect(
+          const ShowSnackBarMessage('未能从页面中解析出课程数据', isError: true),
+        );
         return;
       }
 
       // 保存解析结果并显示确认对话框
-      emit(state.copyWith(
-        isParsing: false,
-        parsedCourses: courses,
-        clearParsingStatus: true,
-        aiResponseLength: 0,
-      ));
+      emit(
+        state.copyWith(
+          isParsing: false,
+          parsedCourses: courses,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+        ),
+      );
       _emitSideEffect(ShowImportConfirmDialog(courses.length));
     } catch (e) {
-      emit(state.copyWith(
-        isParsing: false,
-        clearParsingStatus: true,
-        aiResponseLength: 0,
-      ));
+      emit(
+        state.copyWith(
+          isParsing: false,
+          clearParsingStatus: true,
+          aiResponseLength: 0,
+        ),
+      );
       _emitSideEffect(ShowSnackBarMessage('解析失败: $e', isError: true));
     }
   }
@@ -311,7 +418,7 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
     try {
       // 尝试清理响应文本（移除可能的markdown标记）
       String cleanedResponse = response.trim();
-      
+
       // 移除可能的markdown代码块标记
       if (cleanedResponse.startsWith('```json')) {
         cleanedResponse = cleanedResponse.substring(7);
@@ -319,41 +426,136 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
         cleanedResponse = cleanedResponse.substring(3);
       }
       if (cleanedResponse.endsWith('```')) {
-        cleanedResponse = cleanedResponse.substring(0, cleanedResponse.length - 3);
+        cleanedResponse = cleanedResponse.substring(
+          0,
+          cleanedResponse.length - 3,
+        );
       }
       cleanedResponse = cleanedResponse.trim();
 
       // 解析JSON
       final dynamic jsonData = jsonDecode(cleanedResponse);
-      
-      if (jsonData is! List) {
-        return [];
-      }
-
-      final List<Course> courses = [];
-      for (final item in jsonData) {
-        if (item is Map<String, dynamic>) {
-          try {
-            // 验证必要字段
-            if (_validateCourseData(item)) {
-              courses.add(Course.fromJson(item));
-            }
-          } catch (e) {
-            // 跳过无法解析的单个课程
-            continue;
-          }
-        }
-      }
-
-      return courses;
+      return _parseCoursesFromJson(jsonData);
     } catch (e) {
       return [];
     }
   }
 
+  /// 从 JSON 数组解析课程列表（同时兼容数字被序列化为字符串的情况）
+  List<Course> _parseCoursesFromJson(dynamic jsonData) {
+    if (jsonData is! List) {
+      return [];
+    }
+
+    final courses = <Course>[];
+    for (final item in jsonData) {
+      final data = _coerceCourseMap(item);
+      if (data == null) continue;
+      try {
+        courses.add(Course.fromJson(data));
+      } catch (e) {
+        // 跳过无法解析的单个课程
+        continue;
+      }
+    }
+    return courses;
+  }
+
+  /// 规范化课程 JSON，容忍数字/数字数组以字符串形式返回
+  Map<String, dynamic>? _coerceCourseMap(dynamic item) {
+    if (item is! Map) return null;
+
+    final data = Map<String, dynamic>.from(item);
+    data['name'] = data['name']?.toString() ?? '';
+    data['position'] = data['position']?.toString() ?? '';
+    data['teacher'] = data['teacher']?.toString() ?? '';
+    data['day'] = _toInt(data['day']);
+    data['weeks'] = _toIntList(data['weeks']);
+    data['sections'] = _toIntList(data['sections']);
+
+    return _validateCourseData(data) ? data : null;
+  }
+
+  /// 将动态值转换为整数
+  int? _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
+  /// 将动态值转换为整数数组，支持 "1-16"、"1,2,3" 等常见写法
+  List<int> _toIntList(dynamic value) {
+    final result = <int>[];
+
+    void addToken(String token) {
+      var text = token.trim();
+      if (text.isEmpty) return;
+      text = text
+          .replaceAll('第', '')
+          .replaceAll('周', '')
+          .replaceAll('节', '')
+          .trim();
+      if (text.isEmpty) return;
+
+      final rangeMatch = RegExp(
+        r'^(\d{1,2})\s*[-~－至到]\s*(\d{1,2})$',
+      ).firstMatch(text);
+      if (rangeMatch != null) {
+        final start = int.parse(rangeMatch.group(1)!);
+        final end = int.parse(rangeMatch.group(2)!);
+        if (start <= end && end - start <= 60) {
+          for (var i = start; i <= end; i++) {
+            result.add(i);
+          }
+        }
+        return;
+      }
+
+      final number = int.tryParse(text);
+      if (number != null) result.add(number);
+    }
+
+    if (value is List) {
+      for (final item in value) {
+        if (item is String) {
+          addToken(item);
+        } else {
+          final number = _toInt(item);
+          if (number != null) result.add(number);
+        }
+      }
+    } else if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          return _toIntList(jsonDecode(trimmed));
+        } catch (_) {
+          // 忽略解析错误，继续按分隔符处理
+        }
+      }
+      final tokens = trimmed.split(RegExp(r'[,，、;；\s]+'));
+      for (final token in tokens) {
+        addToken(token);
+      }
+    } else {
+      final number = _toInt(value);
+      if (number != null) result.add(number);
+    }
+
+    return result;
+  }
+
   /// 验证课程数据格式
   bool _validateCourseData(Map<String, dynamic> data) {
-    final requiredFields = ['name', 'position', 'teacher', 'weeks', 'day', 'sections'];
+    final requiredFields = [
+      'name',
+      'position',
+      'teacher',
+      'weeks',
+      'day',
+      'sections',
+    ];
     for (String field in requiredFields) {
       if (!data.containsKey(field)) {
         return false;
@@ -410,22 +612,16 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       return;
     }
 
-    emit(state.copyWith(
-      isImporting: true,
-    ));
+    emit(state.copyWith(isImporting: true));
 
     try {
       // 转换为JSON格式并导入
       final jsonData = courses.map((c) => c.toJson()).toList();
       await _courseRepository.importCoursesFromJson(jsonData);
 
-      emit(state.copyWith(
-        isImporting: false,
-        clearParsedCourses: true,
-      ));
+      emit(state.copyWith(isImporting: false, clearParsedCourses: true));
 
       _emitSideEffect(ImportSuccessNavigateBack(courses.length));
-
     } catch (e) {
       emit(state.copyWith(isImporting: false));
       _emitSideEffect(ShowSnackBarMessage('导入失败: $e', isError: true));
@@ -433,13 +629,8 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
   }
 
   /// 取消导入
-  void _onCancelImport(
-    CancelImport event,
-    Emitter<JwImportWebviewState> emit,
-  ) {
-    emit(state.copyWith(
-      clearParsedCourses: true,
-    ));
+  void _onCancelImport(CancelImport event, Emitter<JwImportWebviewState> emit) {
+    emit(state.copyWith(clearParsedCourses: true));
     _emitSideEffect(const HideImportConfirmDialog());
   }
 }
