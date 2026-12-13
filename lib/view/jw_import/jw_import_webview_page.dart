@@ -7,7 +7,6 @@ import 'package:schedu/bloc/jw_import/jw_import_webview_bloc.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_event.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_state.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_side_effect.dart';
-import 'package:schedu/repository/course_repository.dart';
 import 'package:schedu/repository/jw_import_settings.dart';
 import 'package:schedu/view/widget/flutter_webview.dart';
 import '../../bloc/jw_import/jw_import_config_side_effect.dart';
@@ -392,6 +391,25 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                                 ),
                               ),
+                            ],
+                            if (state.isParsing &&
+                                (state.parseProvider?.isNotEmpty == true ||
+                                    state.parseModelName?.isNotEmpty == true)) ...[
+                              const SizedBox(height: 12),
+                              if (state.parseProvider?.isNotEmpty == true)
+                                Text(
+                                  '服务提供商：${state.parseProvider}',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              if (state.parseModelName?.isNotEmpty == true)
+                                Text(
+                                  '解析模型：${state.parseModelName}',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
                             ],
                           ],
                         ),

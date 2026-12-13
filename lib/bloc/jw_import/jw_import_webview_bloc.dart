@@ -145,6 +145,7 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       isParsing: true,
       parsingStatus: '正在获取页面内容...',
       aiResponseLength: 0,
+      clearParseServiceInfo: true,
     ));
 
     try {
@@ -165,6 +166,8 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
         if (streamEvent is SchedUStreamStartEvent) {
           emit(state.copyWith(
             parsingStatus: streamEvent.message,
+            parseProvider: streamEvent.provider,
+            parseModelName: streamEvent.modelName,
           ));
         } else if (streamEvent is SchedUStreamProgressEvent) {
           emit(state.copyWith(
@@ -188,11 +191,12 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
       final courses = _parseCoursesFromResponse(fullResponse);
 
       if (courses.isEmpty) {
-        emit(state.copyWith(
-          isParsing: false,
-          clearParsingStatus: true,
-          aiResponseLength: 0,
-        ));
+          emit(state.copyWith(
+            isParsing: false,
+            clearParsingStatus: true,
+            aiResponseLength: 0,
+            clearParseServiceInfo: true,
+          ));
         _emitSideEffect(const ShowSnackBarMessage('未能从页面中解析出课程数据', isError: true));
         return;
       }
@@ -210,6 +214,7 @@ class JwImportWebviewBloc extends Bloc<JwImportWebviewEvent, JwImportWebviewStat
         isParsing: false,
         clearParsingStatus: true,
         aiResponseLength: 0,
+        clearParseServiceInfo: true,
       ));
       _emitSideEffect(ShowSnackBarMessage('解析失败: $e', isError: true));
     }
