@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:pub_semver/pub_semver.dart';
 import 'package:schedu/repository/app_update_store.dart';
 
 /// 应用更新检测服务
@@ -99,7 +100,14 @@ class AppUpdateService {
     if (result == null) return null;
 
     final latestVersion = _normalizeVersion(result.tagName);
-    if (latestVersion.isEmpty || latestVersion == currentVersion) {
+    if (latestVersion.isEmpty) {
+      return null;
+    }
+
+    // 仅当远端版本严格高于当前版本时才提示更新，
+    // 避免本地 beta / 预发布版本被远端更低的稳定版误判为可更新。
+    final comparison = _compareVersions(latestVersion, currentVersion);
+    if (comparison == null || comparison <= 0) {
       return null;
     }
 
@@ -169,6 +177,38 @@ class AppUpdateService {
       return const AppUpdateFetchResult(
         allowCachedFallback: true,
       );
+    }
+  }
+
+  /// 比较两个版本号
+  ///
+  /// 返回正数表示 [latest] 高于 [current]，0 表示相同，负数表示更低；
+  /// 任一版本无法解析时返回 null。
+  static int? _compareVersions(String latest, String current) {
+    final latestVersion = _tryParseVersion(latest);
+    final currentVersion = _tryParseVersion(current);
+    if (latestVersion == null || currentVersion == null) {
+      return null;
+    }
+    return latestVersion.compareTo(currentVersion);
+  }
+
+  /// 尝试解析版本号，兼容省略补丁号的写法（如 `2.1`）
+  static Version? _tryParseVersion(String version) {
+    final normalized = _normalizeVersion(version);
+    if (normalized.isEmpty) return null;
+
+    try {
+      return Version.parse(normalized);
+    } on FormatException {
+      final segments = normalized.split('.');
+      if (segments.length == 1) {
+        return _tryParseVersion('$normalized.0.0');
+      }
+      if (segments.length == 2) {
+        return _tryParseVersion('$normalized.0');
+      }
+      return null;
     }
   }
 
