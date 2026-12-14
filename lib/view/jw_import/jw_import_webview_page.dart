@@ -97,9 +97,14 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     if (!mounted) return;
 
     if (effect is ShowSnackBarMessage) {
-      _showSnackBar(effect.message, isError: effect.isError);
+      if (effect.isError) {
+        // 失败信息可能发生在长时间解析之后，改用对话框避免用户错过
+        _showErrorDialog(effect.message);
+      } else {
+        _showSnackBar(effect.message);
+      }
     } else if (effect is ImportSuccessNavigateBack) {
-      _showSnackBar('成功导入 ${effect.courseCount} 门课程', isError: false);
+      _showSnackBar('成功导入 ${effect.courseCount} 门课程');
       if (mounted) {
         Navigator.pop(context, true); // 返回true表示导入成功
       }
@@ -166,7 +171,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
 
     await _webViewController.clearCache();
     if (!mounted) return;
-    _showSnackBar('缓存已清理，请重新登录', isError: false);
+    _showSnackBar('缓存已清理，请重新登录');
     await _refreshPage();
   }
 
@@ -245,7 +250,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       _showParseDialog(resultJson);
     } catch (e) {
       if (!mounted) return;
-      _showSnackBar('获取页面内容失败: $e', isError: true);
+      _showErrorDialog('获取页面内容失败: $e');
     } finally {
       if (mounted) {
         setState(() => _isCollectingFrames = false);
@@ -258,7 +263,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     if (_isExecutingJs) return;
 
     if (args.script.trim().isEmpty) {
-      _showSnackBar('脚本内容为空，请返回配置页面选择或填写脚本', isError: true);
+      _showErrorDialog('脚本内容为空，请返回配置页面选择或填写脚本');
       return;
     }
 
@@ -394,14 +399,23 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
   }
 
   void _showParseFailedDialog(String errorMessage) {
-    showDialog(
+    _showErrorDialog('解析课程数据失败: $errorMessage', title: '解析失败');
+  }
+
+  /// 显示失败对话框
+  ///
+  /// 解析导入可能耗时较长，用户可能错过自动消失的 SnackBar，
+  /// 因此失败信息改为需要用户手动关闭的对话框。
+  void _showErrorDialog(String message, {String title = '解析导入失败'}) {
+    if (!mounted) return;
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('解析失败'),
-        content: Text('解析课程数据失败: $errorMessage'),
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(message)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('关闭'),
           ),
         ],
@@ -483,13 +497,10 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     );
   }
 
-  void _showSnackBar(String message, {required bool isError}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red : null,
-      ),
-    );
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
