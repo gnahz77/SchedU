@@ -14,6 +14,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.flutter.BuildConfig
@@ -182,6 +183,19 @@ private class FlutterWebViewPlatformView(
                 CookieManager.getInstance().removeAllCookies { result.success(null) }
             }
 
+            "clearCache" -> {
+                // 清除历史记录、网页缓存、表单数据与本地存储
+                webView.clearHistory()
+                webView.clearCache(true)
+                webView.clearFormData()
+                WebStorage.getInstance().deleteAllData()
+                // 清除 Cookie 后写入磁盘，确保登录状态被彻底移除
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    result.success(null)
+                }
+            }
+
             "setUserAgent" -> {
                 val userAgent = (call.arguments as? Map<*, *>)?.get("userAgent") as? String
                 webView.settings.userAgentString = userAgent ?: defaultUserAgent
@@ -231,6 +245,8 @@ private class FlutterWebViewPlatformView(
 
     override fun dispose() {
         methodChannel.setMethodCallHandler(null)
+        // 将 Cookie 写入磁盘，确保重新进入页面时仍保持登录状态
+        CookieManager.getInstance().flush()
         webView.apply {
             loadUrl("about:blank")
             stopLoading()

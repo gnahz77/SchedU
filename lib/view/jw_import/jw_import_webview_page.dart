@@ -33,8 +33,6 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
   void initState() {
     super.initState();
     _webViewController = FlutterWebViewController();
-    _webViewController.clearCookies();
-    _webViewController.clearLocalStorage();
 
     // 监听副作用事件
     _sideEffectSubscription = context
@@ -142,6 +140,35 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
   /// 刷新页面
   Future<void> _refreshPage() async {
     await _webViewController.reload();
+  }
+
+  /// 手动清理缓存（登录状态、Cookie、本地存储与网页缓存）
+  Future<void> _clearCache() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清理缓存'),
+        content: const Text(
+          '将清除登录状态、Cookie、本地存储与网页缓存，清理后需要重新登录教务系统。确定要清理吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _webViewController.clearCache();
+    if (!mounted) return;
+    _showSnackBar('缓存已清理，请重新登录', isError: false);
+    await _refreshPage();
   }
 
   /// 解析并导入课程数据
@@ -350,6 +377,15 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                     },
                     title: const Text('桌面版网站'),
                     secondary: const Icon(Icons.desktop_windows),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: const Text('清理缓存'),
+                    subtitle: const Text('清除登录状态、Cookie 与网页缓存'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _clearCache();
+                    },
                   ),
                   const Divider(),
                   ListTile(

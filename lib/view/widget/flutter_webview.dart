@@ -46,6 +46,8 @@ class FlutterWebViewController {
   Future<void> clearLocalStorage() => _invoke('clearLocalStorage');
   /// 清除 Cookie 数据
   Future<void> clearCookies() => _invoke('clearCookies');
+  /// 清除全部缓存数据（Cookie、本地存储、网页缓存与历史记录）
+  Future<void> clearCache() => _invoke('clearCache');
   /// 设置 User-Agent
   Future<void> setUserAgent(String? userAgent) => _invoke('setUserAgent', {'userAgent': userAgent});
   /// 设置桌面模式
