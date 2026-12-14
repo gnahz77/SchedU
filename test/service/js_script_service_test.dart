@@ -241,6 +241,40 @@ void main() {
     });
   });
 
+  group('JsScriptService frame context', () {
+    test('iframe 上下文脚本暴露 frame 辅助函数', () {
+      final script = JsScriptService.buildFrameContextSetupScript(
+        requestId: 'req_1',
+      );
+
+      expect(script, contains('req_1'));
+      expect(script, contains('getFrameDocuments'));
+      expect(script, contains('getAllDocuments'));
+      expect(script, contains('getFrameHtml'));
+      expect(script, contains('getAllHtml'));
+    });
+
+    test('未收集到 frame 时仍定义顶层文档辅助函数', () {
+      final script = JsScriptService.buildFrameContextSetupScript();
+
+      expect(script, contains('var requestId = null'));
+      expect(script, contains('getAllDocuments'));
+    });
+
+    test('iframe 感知提取脚本会逐个 frame 执行 getSchedule', () {
+      final script = JsScriptService.buildFrameAwareScheduleExtractionScript(
+        requestId: 'req_2',
+        scheduleParseScript:
+            'function getSchedule(doc, options) { return { success: true }; }',
+      );
+
+      expect(script, contains('req_2'));
+      expect(script, contains('function getSchedule(doc, options)'));
+      expect(script, contains('skipFrames: true'));
+      expect(script, contains('DOMParser'));
+    });
+  });
+
   group('JsScriptService execution', () {
     test('执行包装包含脚本与入口函数', () {
       final wrapper = JsScriptService.buildExecutionWrapper(

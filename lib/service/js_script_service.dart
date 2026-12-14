@@ -225,6 +225,184 @@ class JsScriptService {
     return value;
   }
 
+  /// 构建 iframe 上下文初始化脚本
+  ///
+  /// 读取 [FlutterWebViewController.collectFrameHtml] 收集到的 frame HTML，
+  /// 并在顶层页面暴露 getFrameDocuments() / getAllDocuments() 等辅助函数，
+  /// 让 JS 导入脚本也能读取跨域 iframe 的内容。
+  static String buildFrameContextSetupScript({String? requestId}) {
+    final idLiteral = requestId == null || requestId.isEmpty
+        ? 'null'
+        : jsonEncode(requestId);
+
+    return '''
+(function() {
+  var requestId = $idLiteral;
+  var bucket = requestId && window.__scheduFrameResults
+      ? window.__scheduFrameResults[requestId]
+      : null;
+  var frames = (bucket && bucket.frames) ? bucket.frames : [];
+  window.__scheduFrames = frames.map(function(frame) {
+    return {
+      url: frame.url || '',
+      title: frame.title || '',
+      html: frame.html || '',
+      isTop: !!frame.isTop
+    };
+  });
+  var hasTop = window.__scheduFrames.some(function(frame) { return frame.isTop; });
+  if (!hasTop) {
+    window.__scheduFrames.unshift({
+      url: location.href,
+      title: document.title || '',
+      html: document.documentElement ? document.documentElement.outerHTML : '',
+      isTop: true
+    });
+  }
+  // 顶层文档放在最前面，方便脚本按固定顺序处理
+  window.__scheduFrames.sort(function(a, b) {
+    return (b.isTop ? 1 : 0) - (a.isTop ? 1 : 0);
+  });
+  function toDocument(frame) {
+    if (frame.isTop) {
+      return {
+        url: frame.url,
+        title: frame.title,
+        html: frame.html,
+        document: document
+      };
+    }
+    var doc = new DOMParser().parseFromString(frame.html, 'text/html');
+    return {
+      url: frame.url,
+      title: frame.title,
+      html: frame.html,
+      document: doc
+    };
+  }
+  window.getFrameHtml = function() {
+    return window.__scheduFrames
+        .filter(function(frame) { return !frame.isTop; })
+        .map(function(frame) { return frame.html; });
+  };
+  window.getAllHtml = function() {
+    return window.__scheduFrames.map(function(frame) { return frame.html; });
+  };
+  window.getFrameDocuments = function() {
+    return window.__scheduFrames
+        .filter(function(frame) { return !frame.isTop; })
+        .map(toDocument);
+  };
+  window.getAllDocuments = function() {
+    return window.__scheduFrames.map(toDocument);
+  };
+  if (requestId) {
+    try { delete window.__scheduFrameResults[requestId]; } catch (e) {}
+  }
+  return { frameCount: window.__scheduFrames.length };
+})()
+''';
+  }
+
+  /// 构建 AI 导入的 iframe 感知提取脚本
+  ///
+  /// 对顶层页面和收集到的每个 frame 分别执行 [scheduleParseScript] 中的
+  /// getSchedule()，再把命中的课表 HTML 合并后返回给 AI。
+  static String buildFrameAwareScheduleExtractionScript({
+    required String requestId,
+    required String scheduleParseScript,
+  }) {
+    final idLiteral = jsonEncode(requestId);
+
+    return '''
+(function() {
+  var requestId = $idLiteral;
+  var bucket = window.__scheduFrameResults
+      ? window.__scheduFrameResults[requestId]
+      : null;
+  if (!bucket || !bucket.frames || bucket.frames.length === 0) {
+    return { success: false, error: '未能收集到页面内容，请确认页面已加载完成' };
+  }
+  $scheduleParseScript
+  var frames = bucket.frames.slice().sort(function(a, b) {
+    return (b.isTop ? 1 : 0) - (a.isTop ? 1 : 0);
+  });
+  var candidates = [];
+  var seen = {};
+  for (var i = 0; i < frames.length; i++) {
+    var frame = frames[i];
+    if (!frame || !frame.html) continue;
+    var doc;
+    try {
+      doc = frame.isTop
+          ? document
+          : new DOMParser().parseFromString(frame.html, 'text/html');
+    } catch (e) {
+      continue;
+    }
+    var parsed;
+    try {
+      parsed = getSchedule(doc, { skipFrames: true });
+    } catch (e) {
+      continue;
+    }
+    if (!parsed || !parsed.success || !parsed.html) continue;
+    if (seen[parsed.html]) continue;
+    seen[parsed.html] = true;
+    candidates.push(parsed);
+  }
+  // 优先保留评分更高的课表容器，避免某个无关的大容器占满长度上限
+  candidates.sort(function(a, b) {
+    var scoreA = (a.debug && a.debug.score) || 0;
+    var scoreB = (b.debug && b.debug.score) || 0;
+    return scoreB - scoreA;
+  });
+  var results = [];
+  var totalLength = 0;
+  var textLength = 0;
+  var LIMIT = 120000;
+  var TEXT_LIMIT = 60000;
+  for (var k = 0; k < candidates.length; k++) {
+    if (totalLength + candidates[k].html.length > LIMIT) continue;
+    totalLength += candidates[k].html.length;
+    results.push(candidates[k]);
+  }
+  if (results.length === 0) {
+    var fallback = null;
+    try { fallback = getSchedule(document, { skipFrames: true }); } catch (e) {}
+    try { delete window.__scheduFrameResults[requestId]; } catch (e) {}
+    if (fallback && fallback.html) {
+      return {
+        success: true,
+        html: fallback.html,
+        text: fallback.text || '',
+        debug: { fallback: true, frames: bucket.frames.length }
+      };
+    }
+    return { success: false, error: '未能从页面或 iframe 中找到课程表内容' };
+  }
+  var htmlParts = [];
+  var textParts = [];
+  for (var j = 0; j < results.length; j++) {
+    htmlParts.push(
+      '<!-- frame ' + (j + 1) + ' -->\\n' + results[j].html
+    );
+    if (results[j].text && textLength < TEXT_LIMIT) {
+      textParts.push(results[j].text);
+      textLength += results[j].text.length;
+    }
+  }
+  try { delete window.__scheduFrameResults[requestId]; } catch (e) {}
+  return {
+    success: true,
+    html: htmlParts.join('\\n'),
+    text: textParts.join('\\n\\n'),
+    debug: { frames: bucket.frames.length, matchedFrames: results.length }
+  };
+})()
+''';
+  }
+
   static String _removeBom(String content) {
     if (content.startsWith('﻿')) {
       return content.substring(1);

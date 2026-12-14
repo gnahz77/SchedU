@@ -16,7 +16,7 @@ SchedU 教务导入支持两种解析方式：
    - **手动输入**：直接粘贴或编写脚本，可插入示例模板。
 3. 配置会保存到 `SharedPreferences`，包括脚本来源、仓库地址、选中脚本、脚本内容等。
 4. 点击「开始导入」后进入 WebView，用户登录教务系统并打开课表页面。
-5. 点击「解析导入」，客户端在网页中执行脚本入口函数 `parseSchedule()`。
+5. 点击「解析导入」，客户端先收集顶层页面及所有 iframe 的 HTML，再在网页中执行脚本入口函数 `parseSchedule()`。
 6. 脚本同步返回课程数组或 `{ success, courses }` 对象。
 7. 客户端校验课程字段，显示确认对话框，确认后清空现有课程并导入。
 
@@ -50,6 +50,51 @@ https://github.com/gnahz77/schedu-js
 ### 手动输入
 
 使用内置模板即可快速开始。入口函数默认为 `parseSchedule()`，必须同步返回课程数据。
+
+## 跨域 iframe 支持
+
+部分教务系统会把课表放在跨域 iframe 中。受浏览器同源策略限制，顶层页面的脚本无法直接读取这些 iframe 的 `contentDocument`。
+
+SchedU 的 WebView 会在页面加载时向**所有 frame** 注入一段 document-start 脚本。点击「解析导入」时，客户端先收集每个 frame 的 HTML，再在顶层页面执行导入脚本。因此脚本可以直接使用以下辅助函数：
+
+| 函数 | 说明 |
+| --- | --- |
+| `getFrameDocuments()` | 返回所有**非顶层** frame 的 `{ url, title, html, document }` |
+| `getAllDocuments()` | 返回顶层页面和所有 frame（推荐使用） |
+| `getFrameHtml()` | 返回所有非顶层 frame 的 HTML 字符串 |
+| `getAllHtml()` | 返回顶层页面和所有 frame 的 HTML 字符串 |
+
+示例：
+
+```js
+function parseSchedule() {
+  const courses = [];
+  for (const frame of getAllDocuments()) {
+    const doc = frame.document;
+    // 在 frame.document 中查找课程表
+    doc.querySelectorAll('.course-item').forEach((item) => {
+      courses.push({
+        name: item.querySelector('.name')?.textContent?.trim() || '',
+        position: item.querySelector('.room')?.textContent?.trim() || '',
+        teacher: item.querySelector('.teacher')?.textContent?.trim() || '',
+        weeks: [1, 2, 3, 4],
+        day: 1,
+        sections: [1, 2]
+      });
+    });
+  }
+  return { success: true, courses };
+}
+```
+
+说明：
+
+- `getAllDocuments()` 返回的顶层项使用当前页面的实时 `document`，其余 frame 使用 `DOMParser` 解析后的文档。
+- 跨域 frame 的 `document` 是离线解析的，`document.defaultView` 为 `null`；需要 frame 地址时使用 `item.url`。
+- 跨域 frame 的 HTML 通过 `postMessage` 汇总到顶层页面，不会上传到 SchedU 服务器（AI 导入时发送给 AI 服务除外）。
+- 收集过程约等待 1.8 秒；请确保 iframe 已加载完成后再点击「解析导入」。
+- 若页面使用 Shadow DOM 或 Canvas 渲染课表，HTML 中可能不包含课程内容。
+- AI 导入模式会自动对顶层页面和所有 frame 分别执行课表提取，无需额外配置。
 
 ## 脚本约定
 
@@ -142,5 +187,6 @@ D:\projects\other\schedu-js
 
 - 脚本在教务系统网页的上下文中执行，拥有与该网页相同的权限。
 - 用户应只使用来源可信的脚本。
+- 跨域 iframe 支持会读取页面中所有 frame 的 HTML（包括第三方 iframe），请仅在可信的教务系统页面使用。
 - 脚本内容保存在本机 `SharedPreferences` 中，不会上传到 SchedU 服务器（使用仓库或 URL 下载时除外）。
 - 官方脚本仓库的脚本由社区贡献，使用前请自行判断可信度。

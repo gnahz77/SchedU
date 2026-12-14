@@ -91,4 +91,7 @@ dependencies {
     // Gson for JSON parsing
     implementation 'com.google.code.gson:gson:2.10.1'
 
+    // WebViewCompat: 用于向所有 iframe 注入 document-start 脚本
+    implementation 'androidx.webkit:webkit:1.18.0'
+
 }

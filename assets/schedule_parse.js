@@ -104,7 +104,10 @@ function htmlToText(element) {
 /**
  * 课表HTML提取实现 - 使用启发式搜索从教务系统页面中提取课表部分
  */
-function getSchedule(doc = document) {
+function getSchedule(doc = document, options = {}) {
+    // 跨域 iframe 场景下由客户端逐个 frame 解析，避免顶层页面重复递归
+    const skipFrames = !!(options && options.skipFrames);
+
     // 课表相关的关键词权重配置
     const KEYWORDS = {
         // 高权重 - 课表核心词汇
@@ -247,7 +250,7 @@ function getSchedule(doc = document) {
         }
 
         // 检查表头是否包含星期
-        const headerText = firstRow ? (firstRow.innerText || '') : '';
+        const headerText = firstRow ? (firstRow.innerText || firstRow.textContent || '') : '';
         if (/星期|周[一二三四五六日]|Monday|Tuesday|Wednesday/i.test(headerText)) {
             score += 40;
         }
@@ -260,7 +263,7 @@ function getSchedule(doc = document) {
         // 检查单元格中是否有课程信息特征（教师、教室、周次等）
         let courseInfoCount = 0;
         for (let i = 1; i < Math.min(rows.length, 5); i++) {
-            const rowText = rows[i].innerText || '';
+            const rowText = rows[i].innerText || rows[i].textContent || '';
             if (/教师|老师|@|教室|周|节/.test(rowText)) {
                 courseInfoCount++;
             }
@@ -345,22 +348,24 @@ function getSchedule(doc = document) {
 
         // 策略3：包含大量课表关键词的容器
         for (let elem of allElements) {
-            const text = elem.innerText || '';
+            const text = elem.innerText || elem.textContent || '';
             if (countWeekdays(text) >= 5 && text.length < 30000) {
                 candidates.push({ element: elem, source: sourcePrefix + '-keyword-rich' });
             }
         }
 
-        // 递归查找 iframe 和 frame 中的内容
-        const frames = doc.querySelectorAll('iframe, frame');
-        for (let frame of frames) {
-            try {
-                const frameDoc = frame.contentDocument || (frame.contentWindow ? frame.contentWindow.document : null);
-                if (frameDoc) {
-                    searchInDocument(candidates, frameDoc, sourcePrefix + '-' + frame.tagName.toLowerCase());
+        // 递归查找 iframe 和 frame 中的内容（跨域 frame 由客户端单独解析）
+        if (!skipFrames) {
+            const frames = doc.querySelectorAll('iframe, frame');
+            for (let frame of frames) {
+                try {
+                    const frameDoc = frame.contentDocument || (frame.contentWindow ? frame.contentWindow.document : null);
+                    if (frameDoc) {
+                        searchInDocument(candidates, frameDoc, sourcePrefix + '-' + frame.tagName.toLowerCase());
+                    }
+                } catch (e) {
+                    // 忽略跨域错误或访问限制
                 }
-            } catch (e) {
-                // 忽略跨域错误或访问限制
             }
         }
     }

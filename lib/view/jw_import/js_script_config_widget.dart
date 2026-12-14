@@ -18,11 +18,13 @@ const String jsScriptTemplate = r'''
  * 2. 必须同步返回课程数组，或 { success: true, courses: [...] } 对象。
  * 3. 课程字段：name、position、teacher、weeks、day、sections。
  * 4. 脚本在当前教务系统页面中执行，可以直接访问 document / window。
+ * 5. 如果课表位于跨域 iframe 中，可使用 getAllDocuments() 获取顶层和所有 frame 的文档。
  */
 function parseSchedule() {
   const courses = [];
 
   // 示例：遍历页面中的所有表格
+  // 若课表在 iframe 中，改为遍历 getAllDocuments()，使用 item.document
   const tables = document.querySelectorAll('table');
   for (const table of tables) {
     // TODO: 根据你学校的教务系统页面结构读取课程
@@ -583,7 +585,7 @@ class _JsScriptConfigContentState extends State<_JsScriptConfigContent> {
         const SizedBox(height: 8),
         Text(
           '入口函数：parseSchedule()。脚本必须同步返回课程数组或 '
-          '{ success, courses } 对象。',
+          '{ success, courses } 对象。跨域 iframe 可使用 getAllDocuments()。',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),

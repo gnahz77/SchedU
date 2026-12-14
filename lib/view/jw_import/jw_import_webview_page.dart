@@ -28,6 +28,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
   StreamSubscription<JwImportWebviewSideEffect>? _sideEffectSubscription;
   bool _isInitialized = false;
   bool _isExecutingJs = false;
+  bool _isCollectingFrames = false;
 
   @override
   void initState() {
@@ -148,9 +149,7 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('清理缓存'),
-        content: const Text(
-          '将清除登录状态、Cookie、本地存储与网页缓存，清理后需要重新登录教务系统。确定要清理吗？',
-        ),
+        content: const Text('将清除登录状态、Cookie、本地存储与网页缓存，清理后需要重新登录教务系统。确定要清理吗？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -171,6 +170,20 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
     await _refreshPage();
   }
 
+  /// 当前页面是否包含子 frame
+  Future<bool> _hasChildFrames() async {
+    try {
+      final raw = await _webViewController.runJavaScriptReturningResult(
+        'window.frames.length',
+      );
+      if (raw == null || raw.isEmpty) return false;
+      final value = jsonDecode(raw);
+      return value is num && value > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 解析并导入课程数据
   Future<void> _parseAndImport() async {
     final args = context.read<JwImportWebviewBloc>().state.arguments;
@@ -181,17 +194,47 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       return;
     }
 
+    setState(() => _isCollectingFrames = true);
     try {
       // 获取页面HTML内容
       final script = await rootBundle.loadString(Assets.scheduleParse);
+
+      // 先收集所有 frame（含跨域 iframe）的 HTML，再分别提取课表
+      FrameCollectionResult? frames;
+      if (await _hasChildFrames()) {
+        try {
+          frames = await _webViewController.collectFrameHtml().timeout(
+            const Duration(seconds: 5),
+          );
+        } catch (_) {
+          frames = null;
+        }
+      }
+      if (!mounted) return;
+
+      final extractionScript = (frames?.hasFrames == true)
+          ? JsScriptService.buildFrameAwareScheduleExtractionScript(
+              requestId: frames!.requestId,
+              scheduleParseScript: script,
+            )
+          : '(function() { \n $script \n return getSchedule(); \n})()';
+
       final result = await _webViewController.runJavaScriptReturningResult(
-        '(function() { \n $script \n return getSchedule(); \n})()',
+        extractionScript,
       );
+      if (!mounted) return;
       if (result == null || result.isEmpty) {
         _showParseFailedDialog('未知错误，解析代码执行未返回结果');
         return;
       }
-      final resultJson = jsonDecode(result);
+      dynamic resultJson = jsonDecode(result);
+      if (resultJson is String) {
+        resultJson = jsonDecode(resultJson);
+      }
+      if (resultJson is! Map) {
+        _showParseFailedDialog('解析代码返回了无法识别的结果');
+        return;
+      }
       if (resultJson['success'] != true) {
         _showParseFailedDialog(
           resultJson['error'] ?? '解析失败，未能找到课程表部分\n请确认已登录并打开课程表页面',
@@ -201,7 +244,12 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
 
       _showParseDialog(resultJson);
     } catch (e) {
+      if (!mounted) return;
       _showSnackBar('获取页面内容失败: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isCollectingFrames = false);
+      }
     }
   }
 
@@ -214,8 +262,37 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       return;
     }
 
-    setState(() => _isExecutingJs = true);
+    setState(() {
+      _isExecutingJs = true;
+      _isCollectingFrames = true;
+    });
     try {
+      // 收集所有 frame（含跨域 iframe）的 HTML，供脚本通过辅助函数读取
+      FrameCollectionResult? frames;
+      if (await _hasChildFrames()) {
+        try {
+          frames = await _webViewController.collectFrameHtml().timeout(
+            const Duration(seconds: 5),
+          );
+        } catch (_) {
+          frames = null;
+        }
+      }
+      if (!mounted) return;
+      setState(() => _isCollectingFrames = false);
+
+      final setupScript = JsScriptService.buildFrameContextSetupScript(
+        requestId: frames?.requestId,
+      );
+      try {
+        await _webViewController
+            .runJavaScriptReturningResult(setupScript)
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('初始化 iframe 上下文失败: $e');
+      }
+      if (!mounted) return;
+
       final wrapped = JsScriptService.buildExecutionWrapper(
         args.script,
         args.entryFunction,
@@ -259,7 +336,10 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
       }
     } finally {
       if (mounted) {
-        setState(() => _isExecutingJs = false);
+        setState(() {
+          _isExecutingJs = false;
+          _isCollectingFrames = false;
+        });
       }
     }
   }
@@ -481,7 +561,10 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                 ),
 
               // 解析中遮罩
-              if (state.isParsing || state.isImporting || _isExecutingJs)
+              if (state.isParsing ||
+                  state.isImporting ||
+                  _isExecutingJs ||
+                  _isCollectingFrames)
                 Container(
                   color: Colors.black54,
                   child: Center(
@@ -497,9 +580,12 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
                             Text(
                               state.isImporting
                                   ? '正在导入课程...'
-                                  : (_isExecutingJs
-                                        ? '正在执行导入脚本...'
-                                        : (state.parsingStatus ?? '正在解析...')),
+                                  : (_isCollectingFrames
+                                        ? '正在收集页面内容...'
+                                        : (_isExecutingJs
+                                              ? '正在执行导入脚本...'
+                                              : (state.parsingStatus ??
+                                                    '正在解析...'))),
                               style: Theme.of(context).textTheme.bodyLarge,
                               textAlign: TextAlign.center,
                             ),
@@ -619,7 +705,8 @@ class _JwImportWebviewPageState extends State<JwImportWebviewPage> {
               (state.hasError ||
                   state.isParsing ||
                   state.isImporting ||
-                  _isExecutingJs)
+                  _isExecutingJs ||
+                  _isCollectingFrames)
               ? null
               : FloatingActionButton.extended(
                   onPressed: _parseAndImport,

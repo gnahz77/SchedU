@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,27 @@ import 'package:flutter/foundation.dart';
 
 /// 页面加载完成回调
 typedef WebViewPageFinishedCallback = void Function(String? url, String? title);
+
+/// iframe HTML 收集结果
+class FrameCollectionResult {
+  /// 顶层页面中保存 frame 数据的请求 ID
+  final String requestId;
+
+  /// 收集到的 frame 数量（包含顶层页面）
+  final int frameCount;
+
+  /// 是否在页面中找到了收集结果
+  final bool found;
+
+  const FrameCollectionResult({
+    required this.requestId,
+    required this.frameCount,
+    required this.found,
+  });
+
+  /// 是否收集到了可用的 frame 内容
+  bool get hasFrames => found && frameCount > 0 && requestId.isNotEmpty;
+}
 
 /// 控制 FlutterWebView 的控制器
 class FlutterWebViewController {
@@ -28,30 +50,66 @@ class FlutterWebViewController {
 
   /// 加载指定 URL
   Future<void> loadUrl(String url) => _invoke('loadUrl', {'url': url});
+
   /// 刷新当前页面
   Future<void> reload() => _invoke('reload');
+
   /// 是否可以返回到上一个页面
   Future<bool> canGoBack() async => (await _invoke<bool>('canGoBack')) ?? false;
+
   /// 是否可以前进到下一个页面
-  Future<bool> canGoForward() async => (await _invoke<bool>('canGoForward')) ?? false;
+  Future<bool> canGoForward() async =>
+      (await _invoke<bool>('canGoForward')) ?? false;
+
   /// 返回到上一个页面
   Future<void> goBack() => _invoke('goBack');
+
   /// 前进到下一个页面
   Future<void> goForward() => _invoke('goForward');
+
   /// 执行 JavaScript 脚本
-  Future<String?> runJavaScriptReturningResult(String script) => _invoke<String>('runJavascript', {'script': script});
+  Future<String?> runJavaScriptReturningResult(String script) =>
+      _invoke<String>('runJavascript', {'script': script});
+
+  /// 收集当前页面所有 frame（含跨域 iframe）的 HTML
+  Future<FrameCollectionResult?> collectFrameHtml() async {
+    final raw = await _invoke<String>('collectFrameHtml');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map) return null;
+      final requestId = data['requestId']?.toString() ?? '';
+      final frameCount = (data['frameCount'] as num?)?.toInt() ?? 0;
+      final found = data['found'] == true;
+      return FrameCollectionResult(
+        requestId: requestId,
+        frameCount: frameCount,
+        found: found,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 获取当前页面标题
   Future<String?> getTitle() => _invoke<String>('getTitle');
+
   /// 清除本地存储数据
   Future<void> clearLocalStorage() => _invoke('clearLocalStorage');
+
   /// 清除 Cookie 数据
   Future<void> clearCookies() => _invoke('clearCookies');
+
   /// 清除全部缓存数据（Cookie、本地存储、网页缓存与历史记录）
   Future<void> clearCache() => _invoke('clearCache');
+
   /// 设置 User-Agent
-  Future<void> setUserAgent(String? userAgent) => _invoke('setUserAgent', {'userAgent': userAgent});
+  Future<void> setUserAgent(String? userAgent) =>
+      _invoke('setUserAgent', {'userAgent': userAgent});
+
   /// 设置桌面模式
-  Future<void> setDesktopMode(bool enable) => _invoke('setDesktopMode', {'enable': enable});
+  Future<void> setDesktopMode(bool enable) =>
+      _invoke('setDesktopMode', {'enable': enable});
 }
 
 /// WebView的平台抽象接口
@@ -147,8 +205,9 @@ class _FlutterWebViewState extends State<FlutterWebView> {
         );
         break;
       case 'onWebResourceError':
-        widget.onWebResourceError
-            ?.call(args?['description'] as String? ?? '加载失败');
+        widget.onWebResourceError?.call(
+          args?['description'] as String? ?? '加载失败',
+        );
         break;
       default:
         break;
