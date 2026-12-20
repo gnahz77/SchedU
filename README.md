@@ -75,6 +75,8 @@ SchedU集成了[openai_dart](https://pub.dev/packages/openai_dart)，支持调�
 
 脚本只需定义入口函数 `parseSchedule()` 并同步返回课程数组即可，其他开发者也可以按规范为自己的学校编写脚本。脚本模式与 AI 模式均支持跨域 iframe 课表页面。详细流程、脚本编写规范与仓库格式见[《JS 脚本导入功能说明》](JS_IMPORT.md)。
 
+> **注意**：目前 JS 脚本仓库中适配完成的脚本数量有限，可能无法覆盖所有学校的教务系统。如果你的学校暂无可用脚本，可以在[本仓库 Issues](https://github.com/gnahz77/SchedU/issues)或[脚本仓库 Issues](https://github.com/gnahz77/schedu-js/issues)提交 issue（注明学校名称与教务系统网址），请求适配。
+
 ## 架构概览
 - **界面层** (`lib/view/`)：按功能组织的屏幕部件（日课程、周课程、我的、教务导入）
 - **状态管理** (`lib/bloc/`)：使用BLoC模式进行状态管理，包含独立的事件/状态/Bloc文件
