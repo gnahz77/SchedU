@@ -282,6 +282,16 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                   Navigator.pushNamed(context, RouteNames.COURSE_MANAGEMENT);
                 },
               ),
+              // 考试日程
+              _buildSettingItem(
+                context,
+                icon: Icons.assignment_outlined,
+                title: '考试日程',
+                subtitle: '管理考试安排与倒计时',
+                onTap: () {
+                  Navigator.pushNamed(context, RouteNames.EXAM_SCHEDULE);
+                },
+              ),
               // 开学时间设置
               _StartSemesterSettingItem(
                 startDate: DateTime.fromMillisecondsSinceEpoch(
@@ -1074,6 +1084,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
               const Text('选择包含课程信息的JSON文件进行导入。'),
               const SizedBox(height: 16),
               const Text(
+                '导入将更新课程与时间表配置；如文件中包含 exams 字段，也会更新考试日程。',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              const Text(
                 '支持的JSON格式：',
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
@@ -1144,11 +1159,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('将当前的课程数据和时间表配置导出为JSON文件。'),
+            Text('将当前的课程、考试日程和时间表配置导出为JSON文件。'),
             SizedBox(height: 16),
             Text('导出内容包括：', style: TextStyle(fontWeight: FontWeight.w600)),
             SizedBox(height: 8),
             Text('• 所有课程信息', style: TextStyle(fontSize: 12)),
+            Text('• 所有考试日程（如已添加）', style: TextStyle(fontSize: 12)),
             Text('• 时间表配置（总周数、开学时间、节次时间等）', style: TextStyle(fontSize: 12)),
             SizedBox(height: 12),
             Text(
@@ -1256,9 +1272,20 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     if (!context.mounted) return;
     // 确认对话框
     final hasTimer = importData.scheduleConfig != null;
-    final confirmMessage = hasTimer
-        ? '找到 ${importData.courses.length} 门课程和时间表配置，确定要导入吗？\n\n注意：这将清空现有的所有课程数据和时间表配置！'
-        : '找到 ${importData.courses.length} 门课程，确定要导入吗？\n\n注意：这将清空现有的所有课程数据！';
+    final hasExams = importData.exams != null;
+    final examCount = importData.exams?.length ?? 0;
+    final extraParts = <String>[
+      if (hasTimer) '时间表配置',
+      if (hasExams) '$examCount 场考试',
+    ];
+    final replacedParts = <String>[
+      '所有课程数据',
+      if (hasTimer) '时间表配置',
+      if (hasExams) '考试日程',
+    ];
+    final confirmMessage = extraParts.isEmpty
+        ? '找到 ${importData.courses.length} 门课程，确定要导入吗？\n\n注意：这将清空现有的${replacedParts.join('和')}！'
+        : '找到 ${importData.courses.length} 门课程${extraParts.map((part) => '、$part').join()}，确定要导入吗？\n\n注意：这将清空现有的${replacedParts.join('和')}！';
     showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

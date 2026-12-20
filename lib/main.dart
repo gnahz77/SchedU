@@ -10,6 +10,7 @@ import 'package:schedu/bloc/settings/settings_state.dart';
 import 'package:schedu/gen/assets.gen.dart';
 import 'package:schedu/repository/app_settings_store.dart';
 import 'package:schedu/repository/course_repository.dart';
+import 'package:schedu/repository/exam_repository.dart';
 import 'package:schedu/service/class_reminder_sync_coordinator.dart';
 import 'package:schedu/style/theme.dart';
 import 'package:schedu/view/route_names.dart';
@@ -65,6 +66,12 @@ class MyApp extends StatelessWidget {
             repository.dispose();
           },
         ),
+        RepositoryProvider<ExamRepository>(
+          create: (_) => ExamRepositoryImpl(),
+          dispose: (repository) {
+            repository.dispose();
+          },
+        ),
         RepositoryProvider<ClassReminderSyncCoordinator>(
           lazy: false,
           create: (context) => ClassReminderSyncCoordinator(
@@ -80,6 +87,7 @@ class MyApp extends StatelessWidget {
             create: (context) => SettingsBloc(
               context.read<CourseRepository>(),
               AppSettingsStore.instance,
+              context.read<ExamRepository>(),
             ),
           ),
         ],

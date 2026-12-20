@@ -2,11 +2,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:schedu/bloc/course_management/course_management_bloc.dart';
+import 'package:schedu/bloc/exam/exam_bloc.dart';
 import 'package:schedu/bloc/jw_import/jw_import_config_bloc.dart';
 import 'package:schedu/bloc/jw_import/jw_import_webview_bloc.dart';
 import 'package:schedu/model/course.dart';
+import 'package:schedu/model/exam.dart';
+import 'package:schedu/repository/exam_repository.dart';
 import 'package:schedu/view/course_management/course_editing_page.dart';
 import 'package:schedu/view/course_management/course_management_page.dart';
+import 'package:schedu/view/exam/exam_editing_page.dart';
+import 'package:schedu/view/exam/exam_schedule_page.dart';
 import 'package:schedu/view/jw_import/jw_import_config_page.dart';
 import 'package:schedu/view/jw_import/jw_import_webview_page.dart';
 import 'package:schedu/view/login/login_page.dart';
@@ -40,6 +45,9 @@ class Routes {
             AppSettingsStore.instance,
           ),
         ),
+        BlocProvider(
+          create: (context) => ExamBloc(context.read<ExamRepository>()),
+        ),
       ],
       child: const MainPage(),
     ),
@@ -65,6 +73,17 @@ class Routes {
         create: (context) => CourseManagementBloc(context.read<CourseRepository>()),
         child: CourseEditingPage(course: course),
       );
+    },
+
+    RouteNames.EXAM_SCHEDULE: (_) => BlocProvider(
+      create: (context) => ExamBloc(context.read<ExamRepository>()),
+      child: const ExamSchedulePage(),
+    ),
+
+    RouteNames.EXAM_EDITING: (context) {
+      // 从参数中获取考试（添加新考试时为 null）
+      final exam = ModalRoute.of(context)?.settings.arguments as Exam?;
+      return ExamEditingPage(exam: exam);
     },
   };
 }

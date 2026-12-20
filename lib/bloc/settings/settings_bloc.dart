@@ -9,6 +9,7 @@ import 'package:schedu/bloc/settings/settings_state.dart';
 import 'package:schedu/repository/app_settings_store.dart';
 
 import '../../repository/course_repository.dart';
+import '../../repository/exam_repository.dart';
 import '../../service/course_import_service.dart';
 
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
@@ -18,10 +19,14 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
   final CourseRepository _courseRepository;
   final AppSettingsStore _settingsDataStore;
+  final ExamRepository _examRepository;
   late final StreamSubscription _sub;
 
-  SettingsBloc(this._courseRepository, this._settingsDataStore)
-    : super(const SettingsState()) {
+  SettingsBloc(
+    this._courseRepository,
+    this._settingsDataStore,
+    this._examRepository,
+  ) : super(const SettingsState()) {
     on<RefreshSettings>(_onRefreshSettings);
     on<UpdateTotalWeeks>(_onUpdateTotalWeeks);
     on<UpdateThemeMode>(_onUpdateThemeMode);
@@ -137,6 +142,11 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         );
       }
       await _courseRepository.importCoursesFromJson(event.importData.courses);
+      // 导入文件中包含 exams 字段时，整体替换考试日程
+      final importedExams = event.importData.exams;
+      if (importedExams != null) {
+        await _examRepository.importExamsFromJson(importedExams);
+      }
       _sideEffect.add(const SettingsSuccessMessage('课程导入成功'));
     } catch (e) {
       _sideEffect.add(SettingsErrorMessage('导入课程失败: ${e.toString()}'));
@@ -155,9 +165,11 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
 
       // 获取所有课程
       final courses = await _courseRepository.getAllCourses();
+      // 获取所有考试日程
+      final exams = await _examRepository.getAllExams();
 
-      if (courses.isEmpty) {
-        _sideEffect.add(const SettingsErrorMessage('没有可导出的课程数据'));
+      if (courses.isEmpty && exams.isEmpty) {
+        _sideEffect.add(const SettingsErrorMessage('没有可导出的课程或考试数据'));
         return;
       }
 
@@ -169,6 +181,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       final jsonString = CourseImportService.exportToJson(
         courses: courses,
         scheduleConfig: scheduleConfig,
+        exams: exams,
       );
 
       // 处理导出文件保存
@@ -182,7 +195,10 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
           bytes: utf8.encode(jsonString),
         );
         if (result != null) {
-          _sideEffect.add(SettingsSuccessMessage('导出成功：${courses.length}门课程'));
+          final examSummary = exams.isEmpty ? '' : '、${exams.length}场考试';
+          _sideEffect.add(
+            SettingsSuccessMessage('导出成功：${courses.length}门课程$examSummary'),
+          );
         }
       } catch (e) {
         _sideEffect.add(SettingsErrorMessage('保存文件失败: $e'));

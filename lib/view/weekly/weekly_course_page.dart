@@ -2,14 +2,20 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:schedu/bloc/exam/exam_bloc.dart';
+import 'package:schedu/bloc/exam/exam_state.dart';
 import 'package:schedu/bloc/weekly_course/weekly_course_bloc.dart';
 import 'package:schedu/bloc/weekly_course/weekly_course_event.dart';
 import 'package:schedu/bloc/weekly_course/weekly_course_state.dart';
 import 'package:schedu/model/app_settings.dart';
 import 'package:schedu/model/course.dart';
+import 'package:schedu/model/exam.dart';
 import 'package:schedu/service/course_conflict_utils.dart';
+import 'package:schedu/service/exam_schedule_utils.dart';
 import 'package:schedu/model/section_time.dart';
 import 'package:schedu/style/colors.dart';
+import 'package:schedu/view/exam/exam_detail_bottom_sheet.dart';
+import 'package:schedu/view/route_names.dart';
 import 'package:schedu/view/widget/course_detail_bottom_sheet.dart';
 import 'package:schedu/view/weekly/weekly_schedule_utils.dart';
 
@@ -239,37 +245,63 @@ class _WeeklyCoursePageState extends State<WeeklyCoursePage>
     const minDayColumnWidth = 68.0;
     const sectionCellHeight = 64.0;
     const breakCellHeight = 24.0;
-    const headerHeight = 48.0;
+    const headerHeight = 56.0;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenWidth = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.of(context).size.width;
-        // 计算可用宽度并确定每日列宽度
-        final availableWidth = math.max(screenWidth - sectionColumnWidth, 0.0);
-        final dayColumnWidth = dayCount > 0 ? availableWidth / dayCount : minDayColumnWidth;
-
-        final scheduleColumn = Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildTableHeader(context, displayDays, weekStart, sectionColumnWidth, dayColumnWidth, headerHeight),
-            _buildTableContent(context, coursesByDay, dayCount, settings, sectionColumnWidth, dayColumnWidth, sectionCellHeight, breakCellHeight, currentWeek: currentWeek),
-          ],
+    return BlocBuilder<ExamBloc, ExamState>(
+      builder: (context, examState) {
+        final weekExams = ExamScheduleUtils.weekExams(
+          examState.exams,
+          weekStart,
         );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final screenWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.of(context).size.width;
+            // 计算可用宽度并确定每日列宽度
+            final availableWidth = math.max(screenWidth - sectionColumnWidth, 0.0);
+            final dayColumnWidth = dayCount > 0 ? availableWidth / dayCount : minDayColumnWidth;
 
-        final verticalScroll = SingleChildScrollView(child: scheduleColumn);
+            final scheduleColumn = Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildTableHeader(
+                  context,
+                  displayDays,
+                  weekStart,
+                  sectionColumnWidth,
+                  dayColumnWidth,
+                  headerHeight,
+                  exams: weekExams,
+                  settings: settings,
+                ),
+                _buildTableContent(context, coursesByDay, dayCount, settings, sectionColumnWidth, dayColumnWidth, sectionCellHeight, breakCellHeight, currentWeek: currentWeek),
+              ],
+            );
 
-        return Container(
-          width: double.infinity,
-          child: verticalScroll,
+            final verticalScroll = SingleChildScrollView(child: scheduleColumn);
+
+            return Container(
+              width: double.infinity,
+              child: verticalScroll,
+            );
+          },
         );
       },
     );
   }
 
   /// 构建表头（节次列 + 每日列，显示星期与日期）
-  Widget _buildTableHeader(BuildContext context, List<String> weekdays, DateTime weekStart, double sectionWidth, double dayWidth, double headerHeight) {
+  Widget _buildTableHeader(
+    BuildContext context,
+    List<String> weekdays,
+    DateTime weekStart,
+    double sectionWidth,
+    double dayWidth,
+    double headerHeight, {
+    List<Exam> exams = const [],
+    AppSettings? settings,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -306,44 +338,92 @@ class _WeeklyCoursePageState extends State<WeeklyCoursePage>
             final weekday = entry.value;
             final date = weekStart.add(Duration(days: index));
             final isToday = WeeklyScheduleUtils.isSameDay(date, DateTime.now());
+            final dayExams = ExamScheduleUtils.examsOnDate(exams, date);
+
+            final theme = Theme.of(context);
+            final scheme = theme.colorScheme;
+            final examCount = dayExams.length;
+
+            final headerContent = Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      weekday,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: isToday ? scheme.primary : scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      '${date.month}/${date.day}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: isToday
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (examCount > 0) ...[
+                      const SizedBox(height: 2),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          examCount > 1 ? '考$examCount' : '考',
+                          style: TextStyle(
+                            fontSize: 8,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
 
             return Container(
               width: dayWidth,
               height: headerHeight,
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
               decoration: BoxDecoration(
                 border: Border(
                   right: BorderSide(
-                    color: Theme.of(context).colorScheme.outline,
+                    color: theme.colorScheme.outline,
                     width: 0.5,
                   ),
                 ),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    weekday,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: isToday
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.onSurface,
+              child: dayExams.isEmpty
+                  ? headerContent
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => showExamDaySheet(
+                        context: context,
+                        exams: dayExams,
+                        settings: settings ?? AppSettings(),
+                        onEdit: (exam) => Navigator.pushNamed(
+                          context,
+                          RouteNames.EXAM_EDITING,
+                          arguments: exam,
+                        ),
+                      ),
+                      child: headerContent,
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${date.month}/${date.day}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: isToday
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
             );
           }),
         ],

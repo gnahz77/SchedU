@@ -15,4 +15,8 @@ class RouteNames {
   /// 课程管理相关的路由
   static const COURSE_MANAGEMENT = '/course_management';
   static const COURSE_EDITING = '/course_editing';
+
+  /// 考试日程相关的路由
+  static const EXAM_SCHEDULE = '/exam_schedule';
+  static const EXAM_EDITING = '/exam_editing';
 }

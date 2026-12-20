@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:schedu/model/course.dart';
+import 'package:schedu/model/exam.dart';
 import 'package:schedu/model/section_time.dart';
 
 /// 导入数据模型
@@ -9,9 +10,13 @@ class ImportData {
   final List<Map<String, dynamic>> courses;
   final ScheduleConfig? scheduleConfig;
 
+  /// 考试日程数据；null 表示导入文件中未包含 exams 字段（保留现有考试）
+  final List<Map<String, dynamic>>? exams;
+
   ImportData({
     required this.courses,
     this.scheduleConfig,
+    this.exams,
   });
 }
 
@@ -72,9 +77,31 @@ class CourseImportService {
         }
       }
 
+      // 可选考试日程解析
+      List<Map<String, dynamic>>? examList;
+      if (jsonData.containsKey('exams') && jsonData['exams'] != null) {
+        final examsData = jsonData['exams'];
+        if (examsData is! List) {
+          throw Exception('JSON数据格式不正确：exams应为对象数组');
+        }
+        examList = [];
+        for (var item in examsData) {
+          if (item is Map<String, dynamic>) {
+            if (_validateExamData(item)) {
+              examList.add(item);
+            } else {
+              throw Exception('JSON数据格式不正确：考试数据缺少必要字段');
+            }
+          } else {
+            throw Exception('JSON数据格式不正确：exams应为对象数组');
+          }
+        }
+      }
+
       return ImportData(
         courses: courseList,
         scheduleConfig: scheduleConfig,
+        exams: examList,
       );
     } else if (jsonData is List) {
       // 根节点为数组时直接作为课程列表
@@ -113,9 +140,13 @@ class CourseImportService {
     }
   }
 
+  /// 解析导入JSON字符串（供测试与外部调用）
+  static ImportData parseImportJsonString(String contents) {
+    return _parseImportDataFromJsonString(contents);
+  }
+
   /// 选择并读取课程表配置JSON文件进行解析
-  static Future<ImportData?> pickAndReadJsonFile() async {
-    try {
+  static Future<ImportData?> pickAndReadJsonFile() async {    try {
       final contents = await _pickJsonFileContents();
       if (contents == null) return null;
       return _parseImportDataFromJsonString(contents);
@@ -188,6 +219,49 @@ class CourseImportService {
     }
   }
 
+  /// 验证考试数据格式
+  static bool _validateExamData(Map<String, dynamic> data) {
+    if (data['name'] is! String || (data['name'] as String).trim().isEmpty) {
+      return false;
+    }
+    final date = data['date'];
+    if (date is! String || DateTime.tryParse(date) == null) {
+      return false;
+    }
+    if (data['startTime'] is! String ||
+        !_isValidTime(data['startTime'] as String)) {
+      return false;
+    }
+    final endTime = data['endTime'];
+    if (endTime != null &&
+        (endTime is! String ||
+            (endTime.isNotEmpty && !_isValidTime(endTime)))) {
+      return false;
+    }
+    if (data['location'] != null && data['location'] is! String) {
+      return false;
+    }
+    if (data['seatNumber'] != null && data['seatNumber'] is! String) {
+      return false;
+    }
+    if (data['note'] != null && data['note'] is! String) {
+      return false;
+    }
+    return true;
+  }
+
+  static bool _isValidTime(String value) {
+    final regex = RegExp(r'^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    return regex.hasMatch(value);
+  }
+
+  static String _formatDate(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
+  }
+
   /// 生成示例JSON格式说明
   static String getExampleJsonFormat() {
     final example = {
@@ -229,7 +303,18 @@ class CourseImportService {
             "endTime": "09:50"
           }
         ]
-      }
+      },
+      "exams": [
+        {
+          "name": "高等数学",
+          "date": "2026-01-12",
+          "startTime": "09:00",
+          "endTime": "11:00",
+          "location": "教学楼A101",
+          "seatNumber": "32",
+          "note": "闭卷考试，请携带学生证"
+        }
+      ]
     };
     return jsonEncode(example);
   }
@@ -281,6 +366,12 @@ class CourseImportService {
       'courses.day': '星期几（整数，1-7表示周一到周日）',
       'courses.sections': '节次（整数数组，如[1,2]表示第1、2节课）',
       'timer': '时间表配置（可选，对象）',
+      'exams': '考试日程（可选，对象数组）',
+      'exams.name': '考试名称（字符串，必填）',
+      'exams.date': '考试日期（yyyy-MM-dd 字符串，必填）',
+      'exams.startTime': '开始时间（HH:mm，必填）',
+      'exams.endTime': '结束时间（HH:mm，选填）',
+      'exams.location': '考试地点（选填）',
     };
   }
 
@@ -302,10 +393,19 @@ class CourseImportService {
   static String exportToJson({
     required List<Course> courses,
     required ScheduleConfig scheduleConfig,
+    List<Exam> exams = const [],
   }) {
     final exportData = {
       'courses': courses.map((course) => course.toJson()).toList(),
       'timer': scheduleConfig.toJson(),
+      'exams': exams
+          .map(
+            (exam) => {
+              ...exam.toJson(),
+              'date': _formatDate(exam.date),
+            },
+          )
+          .toList(),
     };
     return jsonEncode(exportData);
   }

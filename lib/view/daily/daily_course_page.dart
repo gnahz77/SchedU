@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:schedu/model/course.dart';
 import 'package:schedu/bloc/daily_course/daily_course_bloc.dart';
 import 'package:schedu/bloc/daily_course/daily_course_event.dart';
 import 'package:schedu/bloc/daily_course/daily_course_state.dart';
+import 'package:schedu/bloc/exam/exam_bloc.dart';
+import 'package:schedu/bloc/exam/exam_event.dart';
+import 'package:schedu/bloc/exam/exam_state.dart';
+import 'package:schedu/bloc/settings/settings_bloc.dart';
+import 'package:schedu/bloc/settings/settings_state.dart';
 import 'package:schedu/repository/app_settings_store.dart';
 import 'package:schedu/service/course_conflict_utils.dart';
+import 'package:schedu/view/route_names.dart';
 import 'package:schedu/view/widget/course_detail_bottom_sheet.dart';
+import 'package:schedu/view/widget/exam_countdown_card.dart';
 
 import '../../model/section_time.dart';
 
@@ -20,15 +29,23 @@ class DailyCoursePage extends StatefulWidget {
 
 class _DailyCoursePageState extends State<DailyCoursePage>
     with WidgetsBindingObserver {
+  Timer? _dayChangeTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<ExamBloc>().add(const LoadExams());
+      }
+    });
+    _scheduleDayChangeRefresh();
   }
 
   @override
   void dispose() {
+    _dayChangeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -38,7 +55,22 @@ class _DailyCoursePageState extends State<DailyCoursePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed && mounted) {
       context.read<DailyCourseBloc>().add(const RefreshDailyCourses());
+      context.read<ExamBloc>().add(const RefreshExams());
+      _scheduleDayChangeRefresh();
     }
+  }
+
+  /// 跨天时刷新考试倒计时（下次零点后触发）
+  void _scheduleDayChangeRefresh() {
+    _dayChangeTimer?.cancel();
+    final now = DateTime.now();
+    final nextMidnight = DateTime(now.year, now.month, now.day + 1);
+    final delay = nextMidnight.difference(now) + const Duration(seconds: 1);
+    _dayChangeTimer = Timer(delay, () {
+      if (!mounted) return;
+      context.read<ExamBloc>().add(const RefreshExams());
+      _scheduleDayChangeRefresh();
+    });
   }
 
   @override
@@ -78,6 +110,30 @@ class _DailyCoursePageState extends State<DailyCoursePage>
                         ),
                     textAlign: TextAlign.center,
                   ),
+                ),
+                // 考试倒计时卡片（无考试数据时不渲染）
+                BlocBuilder<ExamBloc, ExamState>(
+                  builder: (context, examState) {
+                    if (examState.exams.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return BlocBuilder<SettingsBloc, SettingsState>(
+                      builder: (context, settingsState) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                          child: ExamCountdownCard(
+                            exams: examState.exams,
+                            settings: settingsState.appSettings,
+                            now: examState.now,
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              RouteNames.EXAM_SCHEDULE,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
                 // 课程列表
                 Expanded(
